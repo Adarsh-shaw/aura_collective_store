@@ -14,7 +14,6 @@ import {
   Phone,
   Plus,
   PlusCircle,
-  RefreshCw,
   Search,
   ShieldAlert,
   Sun,
@@ -138,7 +137,6 @@ export function AdminPage() {
     updateProductStock,
     toggleProductActive,
     deleteProduct,
-    syncCatalogToFirestore,
     orders,
     updateOrderStatusAsAdmin,
     fetchOrderItems,
@@ -154,7 +152,6 @@ export function AdminPage() {
 
   const [invSearch, setInvSearch] = useState('');
   const [invCategory, setInvCategory] = useState<CategoryName | 'All'>('All');
-  const [syncingAll, setSyncingAll] = useState(false);
 
   const [orderSearch, setOrderSearch] = useState('');
   const [orderStatusFilter, setOrderStatusFilter] = useState<OrderStatus | 'All'>('All');
@@ -298,14 +295,6 @@ export function AdminPage() {
     }
   };
 
-  const handleSyncDefaults = async () => {
-    setSyncingAll(true);
-    try {
-      await syncCatalogToFirestore();
-    } finally {
-      setSyncingAll(false);
-    }
-  };
 
   // Owner Gate: If not signed in or not an authorized owner account
   if (!user || !isAdmin) {
@@ -505,15 +494,7 @@ export function AdminPage() {
             >
               {darkMode ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
             </button>
-            <button
-              type="button"
-              onClick={() => void handleSyncDefaults()}
-              disabled={syncingAll}
-              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-md border border-stone-200 dark:border-stone-700 text-xs font-medium hover:bg-stone-100 dark:hover:bg-stone-800 whitespace-nowrap shrink-0 cursor-pointer"
-            >
-              <RefreshCw className={`w-3.5 h-3.5 ${syncingAll ? 'animate-spin' : ''}`} />
-              <span>{syncingAll ? 'Syncing...' : 'Sync Default Catalog'}</span>
-            </button>
+
             <button
               type="button"
               onClick={() => setIsAdminView(false)}
