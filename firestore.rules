@@ -38,6 +38,7 @@ service cloud.firestore {
         exists(/databases/$(database)/documents/admins/$(request.auth.uid)) ||
         request.auth.token.email == 'adarshshaw336@gmail.com' ||
         request.auth.token.email == 'deblina.mondal.25@aot.edu.in'
+        request.auth.token.email == 'iabhijit.swain@gmail.com'
       );
     }
 
