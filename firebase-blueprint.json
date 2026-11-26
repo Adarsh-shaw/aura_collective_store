@@ -1,0 +1,379 @@
+{
+  "entities": {
+    "Product": {
+      "title": "Product",
+      "description": "Handbag and purse catalog item in AURA COLLECTIVE STORE.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 120
+        },
+        "collection": {
+          "type": "string",
+          "enum": ["Atelier", "Canvas Edit", "Evening Silk", "Monogram", "Minimalist", "Woven", "Structured"]
+        },
+        "category": {
+          "type": "string",
+          "enum": ["Totes", "Crossbody", "Clutches"]
+        },
+        "price": {
+          "type": "number"
+        },
+        "originalPrice": {
+          "type": "number"
+        },
+        "stock": {
+          "type": "integer"
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 800
+        },
+        "fabric": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "artisanNote": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "imageUrl": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "sizes": {
+          "type": "array"
+        },
+        "tag": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "active": {
+          "type": "boolean"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["id", "title", "collection", "category", "price", "stock", "description", "fabric", "artisanNote", "imageUrl", "sizes", "active", "updatedAt"]
+    },
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Private customer profile, theme preference, custom fit notes, and student verification state.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "email": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "darkMode": {
+          "type": "boolean"
+        },
+        "studentVerified": {
+          "type": "boolean"
+        },
+        "studentEmail": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "studentCode": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "savedMeasurements": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "displayName", "email", "studentVerified", "updatedAt"]
+    },
+    "CartItem": {
+      "title": "CartItem",
+      "description": "Item in a user's real-time synchronized shopping bag.",
+      "type": "object",
+      "properties": {
+        "productId": {
+          "type": "string",
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "title": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "collection": {
+          "type": "string",
+          "maxLength": 60
+        },
+        "price": {
+          "type": "number"
+        },
+        "size": {
+          "type": "string",
+          "maxLength": 20
+        },
+        "customNotes": {
+          "type": "string",
+          "maxLength": 250
+        },
+        "quantity": {
+          "type": "integer"
+        },
+        "imageUrl": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["productId", "title", "collection", "price", "size", "quantity", "imageUrl", "updatedAt"]
+    },
+    "WishlistItem": {
+      "title": "WishlistItem",
+      "description": "Item saved to a user's real-time wishlist.",
+      "type": "object",
+      "properties": {
+        "productId": {
+          "type": "string",
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "title": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "price": {
+          "type": "number"
+        },
+        "imageUrl": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "addedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["productId", "title", "price", "imageUrl", "addedAt"]
+    },
+    "Order": {
+      "title": "Order",
+      "description": "Customer order record with real-time fulfillment status.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "userId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "customerName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 100
+        },
+        "phone": {
+          "type": "string",
+          "minLength": 8,
+          "maxLength": 24
+        },
+        "address": {
+          "type": "string",
+          "minLength": 5,
+          "maxLength": 300
+        },
+        "city": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 80
+        },
+        "postalCode": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 16
+        },
+        "paymentMethod": {
+          "type": "string",
+          "enum": ["COD", "UPI", "Card"]
+        },
+        "promoCode": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "discountAmount": {
+          "type": "number"
+        },
+        "shippingAmount": {
+          "type": "number"
+        },
+        "totalAmount": {
+          "type": "number"
+        },
+        "itemCount": {
+          "type": "integer"
+        },
+        "itemsSummary": {
+          "type": "string",
+          "maxLength": 600
+        },
+        "status": {
+          "type": "string",
+          "enum": ["Placed", "Crafting", "Dispatched", "Delivered", "Cancelled"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["id", "userId", "customerName", "phone", "address", "city", "postalCode", "paymentMethod", "discountAmount", "shippingAmount", "totalAmount", "itemCount", "itemsSummary", "status", "createdAt", "updatedAt"]
+    },
+    "OrderItem": {
+      "title": "OrderItem",
+      "description": "Line item belonging to a customer order.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "productId": {
+          "type": "string",
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "title": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "size": {
+          "type": "string",
+          "maxLength": 20
+        },
+        "customNotes": {
+          "type": "string",
+          "maxLength": 250
+        },
+        "quantity": {
+          "type": "integer"
+        },
+        "price": {
+          "type": "number"
+        }
+      },
+      "required": ["userId", "productId", "title", "size", "quantity", "price"]
+    },
+    "Review": {
+      "title": "Review",
+      "description": "Verified customer carry and craftsmanship review for an AURA COLLECTIVE STORE handbag.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "productId": {
+          "type": "string",
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "userId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "authorName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 80
+        },
+        "sizePurchased": {
+          "type": "string",
+          "maxLength": 20
+        },
+        "rating": {
+          "type": "integer"
+        },
+        "comment": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 500
+        },
+        "published": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["id", "productId", "userId", "authorName", "sizePurchased", "rating", "comment", "published", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/products/{productId}": {
+      "schema": { "$ref": "#/entities/Product" },
+      "description": "Publicly browsable slow-fashion catalog with real-time stock updates."
+    },
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private customer profile, theme preference, and student discount verification."
+    },
+    "/users/{userId}/cart/{cartItemId}": {
+      "schema": { "$ref": "#/entities/CartItem" },
+      "description": "Real-time cross-device shopping bag items."
+    },
+    "/users/{userId}/wishlist/{productId}": {
+      "schema": { "$ref": "#/entities/WishlistItem" },
+      "description": "Real-time saved wishlist pieces."
+    },
+    "/orders/{orderId}": {
+      "schema": { "$ref": "#/entities/Order" },
+      "description": "Customer orders and live fulfillment status."
+    },
+    "/orders/{orderId}/items/{itemId}": {
+      "schema": { "$ref": "#/entities/OrderItem" },
+      "description": "Order line items nested under their parent order."
+    },
+    "/reviews/{reviewId}": {
+      "schema": { "$ref": "#/entities/Review" },
+      "description": "Real-time customer fit and textile reviews."
+    }
+  }
+}

@@ -1,0 +1,6 @@
+{
+  "name": "AURA COLLECTIVE STORE",
+  "description": "Handcrafted purses, structured totes, crossbody bags, and evening clutches from AURA COLLECTIVE STORE.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

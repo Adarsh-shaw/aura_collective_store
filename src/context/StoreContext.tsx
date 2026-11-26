@@ -1,0 +1,1267 @@
+import React, { createContext, useContext, useEffect, useMemo, useState } from 'react';
+import {
+  onAuthStateChanged,
+  signInWithPopup,
+  signOut,
+  type User,
+} from 'firebase/auth';
+import {
+  collection,
+  deleteDoc,
+  doc,
+  getDoc,
+  getDocs,
+  onSnapshot,
+  query,
+  serverTimestamp,
+  setDoc,
+  updateDoc,
+  where,
+  writeBatch,
+  type Timestamp,
+} from 'firebase/firestore';
+import {
+  INITIAL_CATALOG,
+  INITIAL_REVIEWS,
+  STUDIO_ADMIN_EMAILS,
+} from '../data/catalog';
+import {
+  auth,
+  db,
+  googleProvider,
+  handleFirestoreError,
+  OperationType,
+} from '../lib/firebase';
+import {
+  BLUEPRINT_LIMITS,
+  type CartItem,
+  type CategoryName,
+  type CollectionName,
+  type Order,
+  type OrderItem,
+  type OrderStatus,
+  type PaymentMethod,
+  type Product,
+  type Review,
+  type UserProfile,
+  type WishlistItem,
+} from '../types/store';
+
+interface CheckoutPayload {
+  customerName: string;
+  phone: string;
+  address: string;
+  city: string;
+  postalCode: string;
+  paymentMethod: PaymentMethod;
+  promoCode?: string;
+}
+
+interface StoreContextValue {
+  // Theme
+  darkMode: boolean;
+  toggleDarkMode: () => void;
+
+  // Auth & Profile
+  user: User | null;
+  authReady: boolean;
+  isAdmin: boolean;
+  profile: UserProfile | null;
+  signInWithGoogle: () => Promise<void>;
+  signOutUser: () => Promise<void>;
+  verifyStudentStatus: (studentEmail: string) => Promise<void>;
+  saveCustomMeasurements: (notes: string) => Promise<void>;
+
+  // Catalog & Filters
+  products: Product[];
+  allProducts: Product[];
+  firestoreProductIds: string[];
+  selectedCollection: CollectionName | 'All';
+  setSelectedCollection: (col: CollectionName | 'All') => void;
+  selectedCategory: CategoryName | 'All';
+  setSelectedCategory: (cat: CategoryName | 'All') => void;
+  searchQuery: string;
+  setSearchQuery: (q: string) => void;
+  syncCatalogToFirestore: () => Promise<void>;
+  upsertProduct: (product: Product) => Promise<void>;
+  updateProductStock: (productId: string, stock: number) => Promise<void>;
+  toggleProductActive: (productId: string, active: boolean) => Promise<void>;
+  deleteProduct: (productId: string) => Promise<void>;
+
+  // Cart & Wishlist (Real-Time Synced)
+  cart: CartItem[];
+  wishlist: WishlistItem[];
+  cartCount: number;
+  cartSubtotal: number;
+  addToCart: (product: Product, size: string, customNotes?: string) => Promise<void>;
+  updateCartQuantity: (cartItemId: string, quantity: number) => Promise<void>;
+  removeFromCart: (cartItemId: string) => Promise<void>;
+  toggleWishlist: (product: Product) => Promise<void>;
+  isInWishlist: (productId: string) => boolean;
+
+  // Orders (Real-Time Synced)
+  orders: Order[];
+  placeOrder: (payload: CheckoutPayload) => Promise<Order>;
+  cancelOrder: (orderId: string) => Promise<void>;
+  updateOrderStatusAsAdmin: (orderId: string, status: OrderStatus) => Promise<void>;
+  fetchOrderItems: (orderId: string) => Promise<OrderItem[]>;
+
+  // Reviews (Real-Time Synced)
+  reviews: Review[];
+  submitReview: (
+    productId: string,
+    rating: number,
+    sizePurchased: string,
+    comment: string
+  ) => Promise<void>;
+  updateReview: (
+    reviewId: string,
+    rating: number,
+    sizePurchased: string,
+    comment: string
+  ) => Promise<void>;
+  deleteReview: (reviewId: string) => Promise<void>;
+
+  // UI Overlays & Navigation
+  isAdminView: boolean;
+  setIsAdminView: (open: boolean) => void;
+  activeProduct: Product | null;
+  setActiveProduct: (product: Product | null) => void;
+  isCartOpen: boolean;
+  setIsCartOpen: (open: boolean) => void;
+  isOrdersOpen: boolean;
+  setIsOrdersOpen: (open: boolean) => void;
+  toastMessage: string | null;
+  showToast: (msg: string) => void;
+}
+
+const StoreContext = createContext<StoreContextValue | undefined>(undefined);
+
+const GUEST_CART_KEY = 'aura_collective_guest_cart_v1';
+const GUEST_WISHLIST_KEY = 'aura_collective_guest_wishlist_v1';
+const THEME_KEY = 'aura_collective_theme';
+
+function sanitizeIdPart(raw: string): string {
+  return raw.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 64) || 'item';
+}
+
+function makeCartItemId(productId: string, size: string): string {
+  return sanitizeIdPart(`${productId}__${size}`).slice(0, 120);
+}
+
+function toDate(val: unknown): Date | undefined {
+  if (!val) return undefined;
+  if (val instanceof Date) return val;
+  if (typeof (val as Timestamp).toDate === 'function') {
+    return (val as Timestamp).toDate();
+  }
+  return undefined;
+}
+
+export function StoreProvider({ children }: { children: React.ReactNode }) {
+  const [darkMode, setDarkMode] = useState<boolean>(() => {
+    if (typeof document !== 'undefined') {
+      return document.documentElement.classList.contains('dark');
+    }
+    return false;
+  });
+
+  const [user, setUser] = useState<User | null>(null);
+  const [authReady, setAuthReady] = useState(false);
+  const [profile, setProfile] = useState<UserProfile | null>(null);
+
+  const [firestoreProducts, setFirestoreProducts] = useState<Record<string, Product>>({});
+  const [selectedCollection, setSelectedCollection] = useState<CollectionName | 'All'>('All');
+  const [selectedCategory, setSelectedCategory] = useState<CategoryName | 'All'>('All');
+  const [searchQuery, setSearchQuery] = useState('');
+
+  const [cart, setCart] = useState<CartItem[]>(() => {
+    try {
+      const saved = localStorage.getItem(GUEST_CART_KEY);
+      return saved ? (JSON.parse(saved) as CartItem[]) : [];
+    } catch {
+      return [];
+    }
+  });
+
+  const [wishlist, setWishlist] = useState<WishlistItem[]>(() => {
+    try {
+      const saved = localStorage.getItem(GUEST_WISHLIST_KEY);
+      return saved ? (JSON.parse(saved) as WishlistItem[]) : [];
+    } catch {
+      return [];
+    }
+  });
+
+  const [orders, setOrders] = useState<Order[]>([]);
+  const [firestoreReviews, setFirestoreReviews] = useState<Review[]>([]);
+
+  const [isAdminView, setIsAdminViewState] = useState<boolean>(() => {
+    if (typeof window !== 'undefined') {
+      return window.location.hash === '#admin';
+    }
+    return false;
+  });
+  const [activeProduct, setActiveProduct] = useState<Product | null>(null);
+  const [isCartOpen, setIsCartOpen] = useState(false);
+  const [isOrdersOpen, setIsOrdersOpen] = useState(false);
+  const [toastMessage, setToastMessage] = useState<string | null>(null);
+
+  const setIsAdminView = (open: boolean) => {
+    setIsAdminViewState(open);
+    if (typeof window !== 'undefined') {
+      if (open) {
+        window.history.replaceState(null, '', '#admin');
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      } else if (window.location.hash === '#admin') {
+        window.history.replaceState(null, '', window.location.pathname + window.location.search);
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      }
+    }
+  };
+
+  useEffect(() => {
+    const onHashChange = () => {
+      setIsAdminViewState(window.location.hash === '#admin');
+    };
+    window.addEventListener('hashchange', onHashChange);
+    return () => window.removeEventListener('hashchange', onHashChange);
+  }, []);
+
+  const showToast = (msg: string) => {
+    setToastMessage(msg);
+  };
+
+  useEffect(() => {
+    if (!toastMessage) return;
+    const timer = window.setTimeout(() => setToastMessage(null), 3200);
+    return () => window.clearTimeout(timer);
+  }, [toastMessage]);
+
+  // Apply dark mode class + localStorage
+  useEffect(() => {
+    const root = document.documentElement;
+    if (darkMode) {
+      root.classList.add('dark');
+      localStorage.setItem(THEME_KEY, 'dark');
+    } else {
+      root.classList.remove('dark');
+      localStorage.setItem(THEME_KEY, 'light');
+    }
+  }, [darkMode]);
+
+  const toggleDarkMode = () => {
+    const next = !darkMode;
+    setDarkMode(next);
+    if (user && user.emailVerified) {
+      const userRef = doc(db, 'users', user.uid);
+      void updateDoc(userRef, {
+        darkMode: next,
+        updatedAt: serverTimestamp(),
+      }).catch(() => {
+        // Ignore if profile doc isn't initialized yet
+      });
+    }
+  };
+
+  const isAdmin = Boolean(
+    user &&
+      user.emailVerified &&
+      user.email &&
+      STUDIO_ADMIN_EMAILS.includes(user.email.toLowerCase())
+  );
+
+  // Merge local instant catalog with real-time Firestore updates
+  const allProducts = useMemo(() => {
+    const map = new Map<string, Product>();
+    for (const p of INITIAL_CATALOG) {
+      map.set(p.id, p);
+    }
+    for (const [id, fp] of Object.entries(firestoreProducts)) {
+      map.set(id, fp);
+    }
+    return Array.from(map.values());
+  }, [firestoreProducts]);
+
+  const products = useMemo(
+    () => allProducts.filter((p) => p.active),
+    [allProducts]
+  );
+
+  const firestoreProductIds = useMemo(
+    () => Object.keys(firestoreProducts),
+    [firestoreProducts]
+  );
+
+  // Merge seed reviews with real-time Firestore reviews
+  const reviews = useMemo(() => {
+    const byId = new Map<string, Review>();
+    for (const r of INITIAL_REVIEWS) {
+      byId.set(r.id, r);
+    }
+    for (const r of firestoreReviews) {
+      byId.set(r.id, r);
+    }
+    return Array.from(byId.values()).sort((a, b) => {
+      const ta = a.createdAt?.getTime() ?? 0;
+      const tb = b.createdAt?.getTime() ?? 0;
+      return tb - ta;
+    });
+  }, [firestoreReviews]);
+
+  // Persist guest cart & wishlist locally when not signed in
+  useEffect(() => {
+    if (!user) {
+      try {
+        localStorage.setItem(GUEST_CART_KEY, JSON.stringify(cart));
+      } catch {
+        // ignore storage quota errors
+      }
+    }
+  }, [cart, user]);
+
+  useEffect(() => {
+    if (!user) {
+      try {
+        localStorage.setItem(GUEST_WISHLIST_KEY, JSON.stringify(wishlist));
+      } catch {
+        // ignore storage quota errors
+      }
+    }
+  }, [wishlist, user]);
+
+  // Auth listener
+  useEffect(() => {
+    const unsub = onAuthStateChanged(auth, async (nextUser) => {
+      setUser(nextUser);
+      setAuthReady(true);
+
+      if (!nextUser) {
+        setProfile(null);
+        setOrders([]);
+        try {
+          const savedCart = localStorage.getItem(GUEST_CART_KEY);
+          setCart(savedCart ? (JSON.parse(savedCart) as CartItem[]) : []);
+          const savedWish = localStorage.getItem(GUEST_WISHLIST_KEY);
+          setWishlist(savedWish ? (JSON.parse(savedWish) as WishlistItem[]) : []);
+        } catch {
+          setCart([]);
+          setWishlist([]);
+        }
+        return;
+      }
+
+      if (!nextUser.emailVerified) return;
+
+      // Ensure UserProfile exists and merge any guest bag/wishlist items
+      const profilePath = `users/${nextUser.uid}`;
+      const profileRef = doc(db, 'users', nextUser.uid);
+      try {
+        const snap = await getDoc(profileRef);
+        if (!snap.exists()) {
+          await setDoc(profileRef, {
+            uid: nextUser.uid,
+            displayName: (nextUser.displayName || 'Aura Guest').slice(0, 100),
+            email: (nextUser.email || '').slice(0, 160),
+            darkMode,
+            studentVerified: false,
+            updatedAt: serverTimestamp(),
+          });
+        }
+      } catch (err) {
+        handleFirestoreError(err, OperationType.WRITE, profilePath);
+      }
+
+      // Merge guest cart into Firestore
+      try {
+        const guestCartRaw = localStorage.getItem(GUEST_CART_KEY);
+        const guestCart: CartItem[] = guestCartRaw ? JSON.parse(guestCartRaw) : [];
+        if (guestCart.length > 0) {
+          const batch = writeBatch(db);
+          for (const item of guestCart) {
+            const itemId = makeCartItemId(item.productId, item.size);
+            batch.set(doc(db, 'users', nextUser.uid, 'cart', itemId), {
+              productId: item.productId,
+              title: item.title.slice(0, BLUEPRINT_LIMITS.TITLE_MAX),
+              collection: item.collection.slice(0, 60),
+              price: item.price,
+              size: item.size.slice(0, 20),
+              ...(item.customNotes
+                ? { customNotes: item.customNotes.slice(0, BLUEPRINT_LIMITS.CUSTOM_NOTES_MAX) }
+                : {}),
+              quantity: Math.min(Math.max(1, Math.round(item.quantity)), BLUEPRINT_LIMITS.MAX_QUANTITY),
+              imageUrl: item.imageUrl.slice(0, 500),
+              updatedAt: serverTimestamp(),
+            });
+          }
+          await batch.commit();
+          localStorage.removeItem(GUEST_CART_KEY);
+        }
+
+        const guestWishRaw = localStorage.getItem(GUEST_WISHLIST_KEY);
+        const guestWish: WishlistItem[] = guestWishRaw ? JSON.parse(guestWishRaw) : [];
+        if (guestWish.length > 0) {
+          const batch = writeBatch(db);
+          for (const w of guestWish) {
+            batch.set(doc(db, 'users', nextUser.uid, 'wishlist', w.productId), {
+              productId: w.productId,
+              title: w.title.slice(0, BLUEPRINT_LIMITS.TITLE_MAX),
+              price: w.price,
+              imageUrl: w.imageUrl.slice(0, 500),
+              addedAt: serverTimestamp(),
+            });
+          }
+          await batch.commit();
+          localStorage.removeItem(GUEST_WISHLIST_KEY);
+        }
+      } catch (err) {
+        console.warn('Guest state merge skipped:', err);
+      }
+    });
+
+    return () => unsub();
+  }, []);
+
+  // Public real-time Firestore listeners (Catalog + Reviews)
+  useEffect(() => {
+    const productsQuery = isAdmin
+      ? collection(db, 'products')
+      : query(collection(db, 'products'), where('active', '==', true));
+    const unsubProducts = onSnapshot(
+      productsQuery,
+      (snapshot) => {
+        const validCats = new Set(['Totes', 'Crossbody', 'Clutches']);
+        const nextMap: Record<string, Product> = {};
+        snapshot.forEach((docSnap) => {
+          const data = docSnap.data();
+          const cat = String(data.category || '');
+          if (!validCats.has(cat)) return;
+          nextMap[docSnap.id] = {
+            id: docSnap.id,
+            title: String(data.title || ''),
+            collection: data.collection as CollectionName,
+            category: cat as CategoryName,
+            price: Number(data.price || 0),
+            originalPrice: data.originalPrice ? Number(data.originalPrice) : undefined,
+            stock: Number(data.stock ?? 0),
+            description: String(data.description || ''),
+            fabric: String(data.fabric || ''),
+            artisanNote: String(data.artisanNote || ''),
+            imageUrl: String(data.imageUrl || ''),
+            sizes: Array.isArray(data.sizes) ? data.sizes.map(String) : ['Medium'],
+            tag: data.tag ? String(data.tag) : undefined,
+            active: Boolean(data.active),
+          };
+        });
+        setFirestoreProducts(nextMap);
+      },
+      (error) => {
+        handleFirestoreError(error, OperationType.LIST, 'products');
+      }
+    );
+
+    const reviewsQuery = query(
+      collection(db, 'reviews'),
+      where('published', '==', true)
+    );
+    const unsubReviews = onSnapshot(
+      reviewsQuery,
+      (snapshot) => {
+        const list: Review[] = snapshot.docs.map((docSnap) => {
+          const data = docSnap.data();
+          return {
+            id: docSnap.id,
+            productId: String(data.productId || ''),
+            userId: String(data.userId || ''),
+            authorName: String(data.authorName || 'Customer'),
+            sizePurchased: String(data.sizePurchased || 'M'),
+            rating: Number(data.rating || 5),
+            comment: String(data.comment || ''),
+            published: Boolean(data.published),
+            createdAt: toDate(data.createdAt),
+          };
+        });
+        setFirestoreReviews(list);
+      },
+      (error) => {
+        handleFirestoreError(error, OperationType.LIST, 'reviews');
+      }
+    );
+
+    return () => {
+      unsubProducts();
+      unsubReviews();
+    };
+  }, [isAdmin]);
+
+  // Authenticated real-time listeners (Profile, Cart, Wishlist, Orders)
+  useEffect(() => {
+    if (!authReady || !user || !user.emailVerified) return;
+
+    const uid = user.uid;
+    const unsubProfile = onSnapshot(
+      doc(db, 'users', uid),
+      (snap) => {
+        if (snap.exists()) {
+          const d = snap.data();
+          const nextProfile: UserProfile = {
+            uid: String(d.uid || uid),
+            displayName: String(d.displayName || user.displayName || ''),
+            email: String(d.email || user.email || ''),
+            darkMode: typeof d.darkMode === 'boolean' ? d.darkMode : undefined,
+            studentVerified: Boolean(d.studentVerified),
+            studentEmail: d.studentEmail ? String(d.studentEmail) : undefined,
+            studentCode: d.studentCode ? String(d.studentCode) : undefined,
+            savedMeasurements: d.savedMeasurements ? String(d.savedMeasurements) : undefined,
+          };
+          setProfile(nextProfile);
+          if (typeof nextProfile.darkMode === 'boolean') {
+            setDarkMode(nextProfile.darkMode);
+          }
+        }
+      },
+      (error) => {
+        handleFirestoreError(error, OperationType.GET, `users/${uid}`);
+      }
+    );
+
+    const unsubCart = onSnapshot(
+      collection(db, 'users', uid, 'cart'),
+      (snap) => {
+        const items: CartItem[] = snap.docs.map((d) => {
+          const data = d.data();
+          return {
+            cartItemId: d.id,
+            productId: String(data.productId || ''),
+            title: String(data.title || ''),
+            collection: String(data.collection || ''),
+            price: Number(data.price || 0),
+            size: String(data.size || 'M'),
+            customNotes: data.customNotes ? String(data.customNotes) : undefined,
+            quantity: Number(data.quantity || 1),
+            imageUrl: String(data.imageUrl || ''),
+          };
+        });
+        setCart(items);
+      },
+      (error) => {
+        handleFirestoreError(error, OperationType.LIST, `users/${uid}/cart`);
+      }
+    );
+
+    const unsubWishlist = onSnapshot(
+      collection(db, 'users', uid, 'wishlist'),
+      (snap) => {
+        const items: WishlistItem[] = snap.docs.map((d) => {
+          const data = d.data();
+          return {
+            productId: String(data.productId || d.id),
+            title: String(data.title || ''),
+            price: Number(data.price || 0),
+            imageUrl: String(data.imageUrl || ''),
+          };
+        });
+        setWishlist(items);
+      },
+      (error) => {
+        handleFirestoreError(error, OperationType.LIST, `users/${uid}/wishlist`);
+      }
+    );
+
+    const ordersQuery = isAdmin
+      ? collection(db, 'orders')
+      : query(collection(db, 'orders'), where('userId', '==', uid));
+
+    const unsubOrders = onSnapshot(
+      ordersQuery,
+      (snap) => {
+        const list: Order[] = snap.docs
+          .map((d) => {
+            const data = d.data();
+            return {
+              id: d.id,
+              userId: String(data.userId || ''),
+              customerName: String(data.customerName || ''),
+              phone: String(data.phone || ''),
+              address: String(data.address || ''),
+              city: String(data.city || ''),
+              postalCode: String(data.postalCode || ''),
+              paymentMethod: (data.paymentMethod || 'COD') as PaymentMethod,
+              promoCode: data.promoCode ? String(data.promoCode) : undefined,
+              discountAmount: Number(data.discountAmount || 0),
+              shippingAmount: Number(data.shippingAmount || 0),
+              totalAmount: Number(data.totalAmount || 0),
+              itemCount: Number(data.itemCount || 1),
+              itemsSummary: String(data.itemsSummary || ''),
+              status: (data.status || 'Placed') as OrderStatus,
+              createdAt: toDate(data.createdAt),
+              updatedAt: toDate(data.updatedAt),
+            };
+          })
+          .sort((a, b) => (b.createdAt?.getTime() ?? 0) - (a.createdAt?.getTime() ?? 0));
+        setOrders(list);
+      },
+      (error) => {
+        handleFirestoreError(error, OperationType.LIST, 'orders');
+      }
+    );
+
+    return () => {
+      unsubProfile();
+      unsubCart();
+      unsubWishlist();
+      unsubOrders();
+    };
+  }, [authReady, user, isAdmin]);
+
+  const signInWithGoogle = async () => {
+    try {
+      await signInWithPopup(auth, googleProvider);
+      showToast('Signed in. Bag, wishlist, and orders are synced in real time.');
+    } catch (err) {
+      console.error('Sign-in failed:', err);
+      showToast('Sign-in was cancelled or blocked by your browser popup settings.');
+    }
+  };
+
+  const signOutUser = async () => {
+    await signOut(auth);
+    showToast('Signed out of your AURA COLLECTIVE STORE account.');
+  };
+
+  const verifyStudentStatus = async (studentEmail: string) => {
+    const cleanEmail = studentEmail.trim().slice(0, 160);
+    if (!cleanEmail.includes('@') || cleanEmail.length < 5) {
+      throw new Error('Please enter a valid academic or student email address.');
+    }
+    if (!user || !user.emailVerified) {
+      await signInWithGoogle();
+      return;
+    }
+    const path = `users/${user.uid}`;
+    try {
+      await updateDoc(doc(db, 'users', user.uid), {
+        studentVerified: true,
+        studentEmail: cleanEmail,
+        studentCode: 'AURA15',
+        updatedAt: serverTimestamp(),
+      });
+      showToast('Student status verified. Use code AURA15 for 15% off.');
+    } catch (err) {
+      handleFirestoreError(err, OperationType.UPDATE, path);
+    }
+  };
+
+  const saveCustomMeasurements = async (notes: string) => {
+    const cleanNotes = notes.trim().slice(0, BLUEPRINT_LIMITS.SAVED_MEASUREMENTS_MAX);
+    if (!user || !user.emailVerified) return;
+    const path = `users/${user.uid}`;
+    try {
+      await updateDoc(doc(db, 'users', user.uid), {
+        savedMeasurements: cleanNotes,
+        updatedAt: serverTimestamp(),
+      });
+      showToast('Custom strap & monogram preferences saved to your profile.');
+    } catch (err) {
+      handleFirestoreError(err, OperationType.UPDATE, path);
+    }
+  };
+
+  const syncCatalogToFirestore = async () => {
+    if (!isAdmin) return;
+    try {
+      const batch = writeBatch(db);
+      for (const item of INITIAL_CATALOG) {
+        batch.set(doc(db, 'products', item.id), {
+          id: item.id,
+          title: item.title,
+          collection: item.collection,
+          category: item.category,
+          price: item.price,
+          ...(item.originalPrice ? { originalPrice: item.originalPrice } : {}),
+          stock: item.stock,
+          description: item.description,
+          fabric: item.fabric,
+          artisanNote: item.artisanNote,
+          imageUrl: item.imageUrl,
+          sizes: item.sizes,
+          ...(item.tag ? { tag: item.tag } : {}),
+          active: true,
+          updatedAt: serverTimestamp(),
+        });
+      }
+      await batch.commit();
+      showToast('Catalog inventory synchronized to Firestore.');
+    } catch (err) {
+      handleFirestoreError(err, OperationType.WRITE, 'products');
+    }
+  };
+
+  const upsertProduct = async (product: Product) => {
+    if (!isAdmin) {
+      throw new Error('Only the studio owner can upload or edit products.');
+    }
+    const cleanId = sanitizeIdPart(product.id).slice(0, 64);
+    const cleanTitle = product.title.trim().slice(0, BLUEPRINT_LIMITS.TITLE_MAX);
+    const cleanDesc = product.description.trim().slice(0, 800);
+    const cleanFabric = product.fabric.trim().slice(0, 160);
+    const cleanArtisan = product.artisanNote.trim().slice(0, 300);
+    const cleanImg = product.imageUrl.trim().slice(0, 500);
+    const cleanTag = product.tag?.trim().slice(0, 40);
+    const cleanPrice = Number(product.price);
+    const cleanOriginalPrice = product.originalPrice ? Number(product.originalPrice) : undefined;
+    const cleanStock = Math.min(10000, Math.max(0, Math.round(Number(product.stock))));
+    const cleanSizes = product.sizes.map((s) => s.trim()).filter(Boolean).slice(0, 10);
+
+    if (!BLUEPRINT_LIMITS.ID_PATTERN.test(cleanId) || cleanId.length < 2) {
+      throw new Error('Product ID must use letters, numbers, hyphens, or underscores.');
+    }
+    if (cleanTitle.length < 2) throw new Error('Product title must be at least 2 characters.');
+    if (!Number.isFinite(cleanPrice) || cleanPrice <= 0 || cleanPrice > 500000) {
+      throw new Error('Price must be between ₹1 and ₹500,000.');
+    }
+    if (cleanOriginalPrice !== undefined && (!Number.isFinite(cleanOriginalPrice) || cleanOriginalPrice < cleanPrice)) {
+      throw new Error('Original price must be greater than or equal to the selling price.');
+    }
+    if (cleanDesc.length < 2) throw new Error('Please enter a handbag description.');
+    if (cleanFabric.length < 2) throw new Error('Please specify the material or leather.');
+    if (cleanArtisan.length < 2) throw new Error('Please enter a hardware & craft note.');
+    if (cleanImg.length < 5) throw new Error('Please select or provide a valid product image.');
+    if (cleanSizes.length === 0) throw new Error('Select at least one edition or strap option.');
+
+    const path = `products/${cleanId}`;
+    try {
+      await setDoc(doc(db, 'products', cleanId), {
+        id: cleanId,
+        title: cleanTitle,
+        collection: product.collection,
+        category: product.category,
+        price: cleanPrice,
+        ...(cleanOriginalPrice !== undefined && cleanOriginalPrice >= cleanPrice
+          ? { originalPrice: cleanOriginalPrice }
+          : {}),
+        stock: cleanStock,
+        description: cleanDesc,
+        fabric: cleanFabric,
+        artisanNote: cleanArtisan,
+        imageUrl: cleanImg,
+        sizes: cleanSizes,
+        ...(cleanTag ? { tag: cleanTag } : {}),
+        active: Boolean(product.active),
+        updatedAt: serverTimestamp(),
+      });
+      showToast(`Saved "${cleanTitle}" to Firestore catalog.`);
+    } catch (err) {
+      handleFirestoreError(err, OperationType.WRITE, path);
+    }
+  };
+
+  const updateProductStock = async (productId: string, stock: number) => {
+    if (!isAdmin) return;
+    const existing = allProducts.find((p) => p.id === productId);
+    if (!existing) return;
+    await upsertProduct({
+      ...existing,
+      stock: Math.min(10000, Math.max(0, Math.round(stock))),
+    });
+  };
+
+  const toggleProductActive = async (productId: string, active: boolean) => {
+    if (!isAdmin) return;
+    const existing = allProducts.find((p) => p.id === productId);
+    if (!existing) return;
+    await upsertProduct({
+      ...existing,
+      active,
+    });
+  };
+
+  const deleteProduct = async (productId: string) => {
+    if (!isAdmin) return;
+    const isSeeded = INITIAL_CATALOG.some((p) => p.id === productId);
+    if (isSeeded) {
+      await toggleProductActive(productId, false);
+      showToast('Archived built-in handbag from storefront.');
+      return;
+    }
+    const path = `products/${productId}`;
+    try {
+      await deleteDoc(doc(db, 'products', productId));
+      showToast('Product deleted from Firestore.');
+    } catch (err) {
+      handleFirestoreError(err, OperationType.DELETE, path);
+    }
+  };
+
+  const addToCart = async (product: Product, size: string, customNotes?: string) => {
+    const cleanSize = size.trim().slice(0, 20) || 'M';
+    const cleanNotes = customNotes?.trim().slice(0, BLUEPRINT_LIMITS.CUSTOM_NOTES_MAX);
+    const cartItemId = makeCartItemId(product.id, cleanSize);
+
+    if (user && user.emailVerified) {
+      const existingItem = cart.find((c) => c.cartItemId === cartItemId);
+      const nextQty = Math.min(
+        (existingItem?.quantity ?? 0) + 1,
+        BLUEPRINT_LIMITS.MAX_QUANTITY
+      );
+      const path = `users/${user.uid}/cart/${cartItemId}`;
+      try {
+        if (existingItem) {
+          await updateDoc(doc(db, 'users', user.uid, 'cart', cartItemId), {
+            quantity: nextQty,
+            size: cleanSize,
+            price: product.price,
+            ...(cleanNotes ? { customNotes: cleanNotes } : {}),
+            updatedAt: serverTimestamp(),
+          });
+        } else {
+          await setDoc(doc(db, 'users', user.uid, 'cart', cartItemId), {
+            productId: product.id,
+            title: product.title.slice(0, BLUEPRINT_LIMITS.TITLE_MAX),
+            collection: product.collection.slice(0, 60),
+            price: product.price,
+            size: cleanSize,
+            ...(cleanNotes ? { customNotes: cleanNotes } : {}),
+            quantity: 1,
+            imageUrl: product.imageUrl.slice(0, 500),
+            updatedAt: serverTimestamp(),
+          });
+        }
+      } catch (err) {
+        handleFirestoreError(err, OperationType.WRITE, path);
+      }
+    } else {
+      setCart((prev) => {
+        const idx = prev.findIndex((i) => i.cartItemId === cartItemId);
+        if (idx >= 0) {
+          const updated = [...prev];
+          updated[idx] = {
+            ...updated[idx],
+            quantity: Math.min(updated[idx].quantity + 1, BLUEPRINT_LIMITS.MAX_QUANTITY),
+            customNotes: cleanNotes ?? updated[idx].customNotes,
+          };
+          return updated;
+        }
+        return [
+          ...prev,
+          {
+            cartItemId,
+            productId: product.id,
+            title: product.title,
+            collection: product.collection,
+            price: product.price,
+            size: cleanSize,
+            customNotes: cleanNotes,
+            quantity: 1,
+            imageUrl: product.imageUrl,
+          },
+        ];
+      });
+    }
+    showToast(`${product.title} (${cleanSize}) added to your bag.`);
+  };
+
+  const updateCartQuantity = async (cartItemId: string, quantity: number) => {
+    if (quantity <= 0) {
+      await removeFromCart(cartItemId);
+      return;
+    }
+    const clamped = Math.min(Math.max(1, Math.round(quantity)), BLUEPRINT_LIMITS.MAX_QUANTITY);
+    if (user && user.emailVerified) {
+      const path = `users/${user.uid}/cart/${cartItemId}`;
+      try {
+        await updateDoc(doc(db, 'users', user.uid, 'cart', cartItemId), {
+          quantity: clamped,
+          updatedAt: serverTimestamp(),
+        });
+      } catch (err) {
+        handleFirestoreError(err, OperationType.UPDATE, path);
+      }
+    } else {
+      setCart((prev) =>
+        prev.map((item) =>
+          item.cartItemId === cartItemId ? { ...item, quantity: clamped } : item
+        )
+      );
+    }
+  };
+
+  const removeFromCart = async (cartItemId: string) => {
+    if (user && user.emailVerified) {
+      const path = `users/${user.uid}/cart/${cartItemId}`;
+      try {
+        await deleteDoc(doc(db, 'users', user.uid, 'cart', cartItemId));
+      } catch (err) {
+        handleFirestoreError(err, OperationType.DELETE, path);
+      }
+    } else {
+      setCart((prev) => prev.filter((item) => item.cartItemId !== cartItemId));
+    }
+  };
+
+  const isInWishlist = (productId: string) =>
+    wishlist.some((w) => w.productId === productId);
+
+  const toggleWishlist = async (product: Product) => {
+    const exists = isInWishlist(product.id);
+    if (user && user.emailVerified) {
+      const path = `users/${user.uid}/wishlist/${product.id}`;
+      try {
+        if (exists) {
+          await deleteDoc(doc(db, 'users', user.uid, 'wishlist', product.id));
+          showToast(`Removed ${product.title} from wishlist.`);
+        } else {
+          await setDoc(doc(db, 'users', user.uid, 'wishlist', product.id), {
+            productId: product.id,
+            title: product.title.slice(0, BLUEPRINT_LIMITS.TITLE_MAX),
+            price: product.price,
+            imageUrl: product.imageUrl.slice(0, 500),
+            addedAt: serverTimestamp(),
+          });
+          showToast(`Saved ${product.title} to your wishlist.`);
+        }
+      } catch (err) {
+        handleFirestoreError(err, OperationType.WRITE, path);
+      }
+    } else {
+      if (exists) {
+        setWishlist((prev) => prev.filter((w) => w.productId !== product.id));
+        showToast(`Removed ${product.title} from wishlist.`);
+      } else {
+        setWishlist((prev) => [
+          ...prev,
+          {
+            productId: product.id,
+            title: product.title,
+            price: product.price,
+            imageUrl: product.imageUrl,
+          },
+        ]);
+        showToast(`Saved ${product.title} to your wishlist.`);
+      }
+    }
+  };
+
+  const cartCount = useMemo(
+    () => cart.reduce((sum, item) => sum + item.quantity, 0),
+    [cart]
+  );
+
+  const cartSubtotal = useMemo(
+    () => cart.reduce((sum, item) => sum + item.price * item.quantity, 0),
+    [cart]
+  );
+
+  const placeOrder = async (payload: CheckoutPayload): Promise<Order> => {
+    if (!user || !user.emailVerified) {
+      throw new Error('Please sign in with Google to place and track your order.');
+    }
+    if (cart.length === 0) {
+      throw new Error('Your shopping bag is empty.');
+    }
+
+    const customerName = payload.customerName.trim().slice(0, BLUEPRINT_LIMITS.CUSTOMER_NAME_MAX);
+    const phone = payload.phone.trim().slice(0, BLUEPRINT_LIMITS.PHONE_MAX);
+    const address = payload.address.trim().slice(0, BLUEPRINT_LIMITS.ADDRESS_MAX);
+    const city = payload.city.trim().slice(0, BLUEPRINT_LIMITS.CITY_MAX);
+    const postalCode = payload.postalCode.trim().slice(0, BLUEPRINT_LIMITS.POSTAL_MAX);
+
+    if (customerName.length < BLUEPRINT_LIMITS.CUSTOMER_NAME_MIN) {
+      throw new Error('Please enter your full name.');
+    }
+    if (phone.length < BLUEPRINT_LIMITS.PHONE_MIN) {
+      throw new Error('Please enter a valid 10-digit phone number.');
+    }
+    if (address.length < BLUEPRINT_LIMITS.ADDRESS_MIN) {
+      throw new Error('Please enter your complete delivery address.');
+    }
+    if (city.length < BLUEPRINT_LIMITS.CITY_MIN || postalCode.length < BLUEPRINT_LIMITS.POSTAL_MIN) {
+      throw new Error('Please enter a valid city and PIN code.');
+    }
+
+    const cleanPromo = payload.promoCode?.trim().toUpperCase().slice(0, 32);
+    const isStudentPromo = cleanPromo === 'AURA15' || cleanPromo === 'PREETIZEN15';
+    const discountAmount = isStudentPromo ? Math.round(cartSubtotal * 0.15) : 0;
+    const discountedSubtotal = Math.max(0, cartSubtotal - discountAmount);
+    const shippingAmount = discountedSubtotal >= 1999 ? 0 : 99;
+    const totalAmount = Math.max(1, discountedSubtotal + shippingAmount);
+
+    const itemCount = Math.min(
+      50,
+      cart.reduce((sum, item) => sum + item.quantity, 0)
+    );
+    const itemsSummary = cart
+      .map((i) => `${i.title} (${i.size}) x${i.quantity}`)
+      .join(', ')
+      .slice(0, 600);
+
+    const orderId = `AURA_${Date.now()}_${Math.random().toString(36).slice(2, 6).toUpperCase()}`;
+    const orderPath = `orders/${orderId}`;
+
+    try {
+      const batch = writeBatch(db);
+      batch.set(doc(db, 'orders', orderId), {
+        id: orderId,
+        userId: user.uid,
+        customerName,
+        phone,
+        address,
+        city,
+        postalCode,
+        paymentMethod: payload.paymentMethod,
+        ...(cleanPromo ? { promoCode: cleanPromo } : {}),
+        discountAmount,
+        shippingAmount,
+        totalAmount,
+        itemCount,
+        itemsSummary,
+        status: 'Placed',
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+
+      cart.forEach((item, index) => {
+        const lineItemId = sanitizeIdPart(`item_${index}_${item.productId}`);
+        batch.set(doc(db, 'orders', orderId, 'items', lineItemId), {
+          userId: user.uid,
+          productId: item.productId,
+          title: item.title.slice(0, BLUEPRINT_LIMITS.TITLE_MAX),
+          size: item.size.slice(0, 20),
+          ...(item.customNotes
+            ? { customNotes: item.customNotes.slice(0, BLUEPRINT_LIMITS.CUSTOM_NOTES_MAX) }
+            : {}),
+          quantity: item.quantity,
+          price: item.price,
+        });
+        batch.delete(doc(db, 'users', user.uid, 'cart', item.cartItemId));
+      });
+
+      await batch.commit();
+      showToast(`Order ${orderId} confirmed!`);
+
+      return {
+        id: orderId,
+        userId: user.uid,
+        customerName,
+        phone,
+        address,
+        city,
+        postalCode,
+        paymentMethod: payload.paymentMethod,
+        promoCode: cleanPromo,
+        discountAmount,
+        shippingAmount,
+        totalAmount,
+        itemCount,
+        itemsSummary,
+        status: 'Placed',
+        createdAt: new Date(),
+      };
+    } catch (err) {
+      handleFirestoreError(err, OperationType.WRITE, orderPath);
+    }
+  };
+
+  const cancelOrder = async (orderId: string) => {
+    if (!user || !user.emailVerified) return;
+    const path = `orders/${orderId}`;
+    try {
+      await updateDoc(doc(db, 'orders', orderId), {
+        status: 'Cancelled',
+        updatedAt: serverTimestamp(),
+      });
+      showToast(`Order ${orderId} cancelled.`);
+    } catch (err) {
+      handleFirestoreError(err, OperationType.UPDATE, path);
+    }
+  };
+
+  const updateOrderStatusAsAdmin = async (orderId: string, status: OrderStatus) => {
+    if (!isAdmin) return;
+    const path = `orders/${orderId}`;
+    try {
+      await updateDoc(doc(db, 'orders', orderId), {
+        status,
+        updatedAt: serverTimestamp(),
+      });
+      showToast(`Updated ${orderId} to ${status}.`);
+    } catch (err) {
+      handleFirestoreError(err, OperationType.UPDATE, path);
+    }
+  };
+
+  const fetchOrderItems = async (orderId: string): Promise<OrderItem[]> => {
+    if (!user || !user.emailVerified) return [];
+    const path = `orders/${orderId}/items`;
+    try {
+      const snap = await getDocs(collection(db, 'orders', orderId, 'items'));
+      return snap.docs.map((d) => {
+        const data = d.data();
+        return {
+          productId: String(data.productId || ''),
+          title: String(data.title || ''),
+          size: String(data.size || ''),
+          customNotes: data.customNotes ? String(data.customNotes) : undefined,
+          quantity: Number(data.quantity || 1),
+          price: Number(data.price || 0),
+        };
+      });
+    } catch (err) {
+      handleFirestoreError(err, OperationType.LIST, path);
+    }
+  };
+
+  const submitReview = async (
+    productId: string,
+    rating: number,
+    sizePurchased: string,
+    comment: string
+  ) => {
+    const cleanComment = comment.trim().slice(0, BLUEPRINT_LIMITS.REVIEW_COMMENT_MAX);
+    if (cleanComment.length < BLUEPRINT_LIMITS.REVIEW_COMMENT_MIN) {
+      throw new Error('Please write at least 4 characters about craftsmanship and carry.');
+    }
+
+    let activeUser = user;
+    if (!activeUser || !activeUser.emailVerified) {
+      try {
+        const cred = await signInWithPopup(auth, googleProvider);
+        activeUser = cred.user;
+      } catch {
+        throw new Error('Please complete Google sign-in to publish your review.');
+      }
+      if (!activeUser || !activeUser.emailVerified) {
+        throw new Error('A verified Google account is required to post a review.');
+      }
+    }
+
+    const rawAuthor = (activeUser.displayName || 'Verified Buyer').trim();
+    const authorName = (rawAuthor.length >= 2 ? rawAuthor : 'Verified Buyer').slice(0, 80);
+    const cleanSize = sizePurchased.trim().slice(0, 20) || 'Medium';
+    const reviewId = `rev_${Date.now()}_${sanitizeIdPart(activeUser.uid).slice(0, 8)}`;
+    const path = `reviews/${reviewId}`;
+    try {
+      await setDoc(doc(db, 'reviews', reviewId), {
+        id: reviewId,
+        productId,
+        userId: activeUser.uid,
+        authorName,
+        sizePurchased: cleanSize,
+        rating: Math.min(5, Math.max(1, Math.round(rating))),
+        comment: cleanComment,
+        published: true,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+      showToast('Thank you! Your purse review is live.');
+    } catch (err) {
+      handleFirestoreError(err, OperationType.CREATE, path);
+    }
+  };
+
+  const updateReview = async (
+    reviewId: string,
+    rating: number,
+    sizePurchased: string,
+    comment: string
+  ) => {
+    if (!user || !user.emailVerified) {
+      throw new Error('Sign in with Google to edit your review.');
+    }
+    const cleanComment = comment.trim().slice(0, BLUEPRINT_LIMITS.REVIEW_COMMENT_MAX);
+    if (cleanComment.length < BLUEPRINT_LIMITS.REVIEW_COMMENT_MIN) {
+      throw new Error('Please write at least 4 characters about craftsmanship and carry.');
+    }
+    const cleanSize = sizePurchased.trim().slice(0, 20) || 'Medium';
+    const path = `reviews/${reviewId}`;
+    try {
+      await updateDoc(doc(db, 'reviews', reviewId), {
+        rating: Math.min(5, Math.max(1, Math.round(rating))),
+        sizePurchased: cleanSize,
+        comment: cleanComment,
+        updatedAt: serverTimestamp(),
+      });
+      showToast('Your review has been updated.');
+    } catch (err) {
+      handleFirestoreError(err, OperationType.UPDATE, path);
+    }
+  };
+
+  const deleteReview = async (reviewId: string) => {
+    if (!user || !user.emailVerified) return;
+    const path = `reviews/${reviewId}`;
+    try {
+      await deleteDoc(doc(db, 'reviews', reviewId));
+      showToast('Review removed.');
+    } catch (err) {
+      handleFirestoreError(err, OperationType.DELETE, path);
+    }
+  };
+
+  return (
+    <StoreContext.Provider
+      value={{
+        darkMode,
+        toggleDarkMode,
+        user,
+        authReady,
+        isAdmin,
+        profile,
+        signInWithGoogle,
+        signOutUser,
+        verifyStudentStatus,
+        saveCustomMeasurements,
+        products,
+        allProducts,
+        firestoreProductIds,
+        selectedCollection,
+        setSelectedCollection,
+        selectedCategory,
+        setSelectedCategory,
+        searchQuery,
+        setSearchQuery,
+        syncCatalogToFirestore,
+        upsertProduct,
+        updateProductStock,
+        toggleProductActive,
+        deleteProduct,
+        cart,
+        wishlist,
+        cartCount,
+        cartSubtotal,
+        addToCart,
+        updateCartQuantity,
+        removeFromCart,
+        toggleWishlist,
+        isInWishlist,
+        orders,
+        placeOrder,
+        cancelOrder,
+        updateOrderStatusAsAdmin,
+        fetchOrderItems,
+        reviews,
+        submitReview,
+        updateReview,
+        deleteReview,
+        isAdminView,
+        setIsAdminView,
+        activeProduct,
+        setActiveProduct,
+        isCartOpen,
+        setIsCartOpen,
+        isOrdersOpen,
+        setIsOrdersOpen,
+        toastMessage,
+        showToast,
+      }}
+    >
+      {children}
+    </StoreContext.Provider>
+  );
+}
+
+export function useStore() {
+  const ctx = useContext(StoreContext);
+  if (!ctx) throw new Error('useStore must be used within StoreProvider');
+  return ctx;
+}
