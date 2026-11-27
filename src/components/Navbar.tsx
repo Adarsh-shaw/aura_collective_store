@@ -51,7 +51,7 @@ export function Navbar({ onFocusSearch }: NavbarProps) {
       {bannerVisible && (
         <div className="h-8 bg-[#171614] dark:bg-[#1C1B19] text-[#FAF9F6] text-xs flex items-center justify-center px-10 relative border-b border-stone-800">
           <p className="truncate text-center tracking-wide">
-            Small-batch leather & canvas purses · Complimentary shipping over ₹1,999 · 15% Student Discount
+            Small-batch leather &amp; canvas purses · Complimentary shipping over ₹1,999 · ₹20 Off on Online Payment
           </p>
           <button
             type="button"
@@ -211,18 +211,20 @@ export function Navbar({ onFocusSearch }: NavbarProps) {
                 onClick={() => scrollToSection('atelier')}
                 className="block w-full text-left py-2 text-base font-medium text-[#171614] dark:text-[#F2EFE9] border-b border-stone-200/60 dark:border-stone-800/60"
               >
-                Leather Craft & Student Perks
+                Atelier &amp; Leather Craft
               </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setMobileMenuOpen(false);
-                  setIsAdminView(true);
-                }}
-                className="block w-full text-left py-2 text-base font-medium text-[#9E3A2B] dark:text-[#D46A57]"
-              >
-                Owner Admin Studio
-              </button>
+              {isAdmin && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMobileMenuOpen(false);
+                    setIsAdminView(true);
+                  }}
+                  className="block w-full text-left py-2 text-base font-medium text-[#9E3A2B] dark:text-[#D46A57]"
+                >
+                  Owner Admin Studio
+                </button>
+              )}
             </motion.div>
           )}
         </AnimatePresence>

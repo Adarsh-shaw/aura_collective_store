@@ -1,8 +1,33 @@
-import { useEffect, useState } from 'react';
-import { CheckCircle2, Minus, Plus, ShoppingBag, Trash2, X } from 'lucide-react';
+import { useEffect, useMemo, useState } from 'react';
+import {
+  CheckCircle2,
+  Copy,
+  ExternalLink,
+  ImagePlus,
+  Minus,
+  Plus,
+  QrCode,
+  ShoppingBag,
+  Smartphone,
+  Sparkles,
+  Trash2,
+  X,
+} from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
+import QRCode from 'qrcode';
 import { useStore } from '../context/StoreContext';
-import { BLUEPRINT_LIMITS, type Order, type PaymentMethod } from '../types/store';
+import { STORE_NAME, STORE_PAYMENT_PHONE, STORE_UPI_ID } from '../data/catalog';
+import { BLUEPRINT_LIMITS, type Order } from '../types/store';
+
+type CheckoutPaymentMethod = 'UPI' | 'COD';
+
+function detectMobileDevice(): boolean {
+  if (typeof window === 'undefined') return false;
+  const ua = navigator.userAgent || '';
+  const mobileUa = /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(ua);
+  const coarsePointer = window.matchMedia?.('(pointer: coarse)').matches ?? false;
+  return mobileUa || (coarsePointer && window.innerWidth < 900) || window.innerWidth < 768;
+}
 
 export function CartDrawer() {
   const {
@@ -13,32 +38,41 @@ export function CartDrawer() {
     updateCartQuantity,
     removeFromCart,
     user,
-    profile,
     signInWithGoogle,
     placeOrder,
     setIsOrdersOpen,
+    showToast,
   } = useStore();
 
   const [step, setStep] = useState<'bag' | 'checkout' | 'confirmed'>('bag');
-  const [promoCode, setPromoCode] = useState('');
   const [customerName, setCustomerName] = useState('');
   const [phone, setPhone] = useState('');
   const [address, setAddress] = useState('');
   const [city, setCity] = useState('Kolkata');
   const [postalCode, setPostalCode] = useState('');
-  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('COD');
+  // Online Payment (UPI) is pre-selected as Main Priority
+  const [paymentMethod, setPaymentMethod] = useState<CheckoutPaymentMethod>('UPI');
+  const [screenshotFileName, setScreenshotFileName] = useState<string>('');
+  const [screenshotPreviewUrl, setScreenshotPreviewUrl] = useState<string>('');
+  const [qrDataUrl, setQrDataUrl] = useState<string>('');
+  const [isMobile, setIsMobile] = useState<boolean>(() => detectMobileDevice());
+  const [showQrOnMobile, setShowQrOnMobile] = useState(false);
+
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [confirmedOrder, setConfirmedOrder] = useState<Order | null>(null);
 
   useEffect(() => {
-    if (profile?.studentVerified && profile.studentCode && !promoCode) {
-      setPromoCode(profile.studentCode);
-    }
+    const onResize = () => setIsMobile(detectMobileDevice());
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, []);
+
+  useEffect(() => {
     if (user?.displayName && !customerName) {
       setCustomerName(user.displayName);
     }
-  }, [profile, user, promoCode, customerName]);
+  }, [user, customerName]);
 
   useEffect(() => {
     if (!isCartOpen) {
@@ -47,18 +81,100 @@ export function CartDrawer() {
     }
   }, [isCartOpen, step]);
 
-  const normalizedPromo = promoCode.trim().toUpperCase();
-  const appliedStudentDiscount =
-    normalizedPromo === 'AURA15' || normalizedPromo === 'PREETIZEN15';
-  const discountAmount = appliedStudentDiscount ? Math.round(cartSubtotal * 0.15) : 0;
+  // ₹20 instant discount when paying via Online Payment (UPI)
+  const discountAmount = paymentMethod === 'UPI' && cartSubtotal > 20 ? 20 : 0;
   const discountedSubtotal = Math.max(0, cartSubtotal - discountAmount);
   const shippingAmount = cart.length === 0 ? 0 : discountedSubtotal >= 1999 ? 0 : 99;
-  const finalTotal = discountedSubtotal + shippingAmount;
+  const finalTotal = cart.length === 0 ? 0 : Math.max(1, discountedSubtotal + shippingAmount);
   const freeShippingRemaining = Math.max(0, 1999 - discountedSubtotal);
+
+  const upiLink = useMemo(() => {
+    if (finalTotal <= 0) return '';
+    const params = new URLSearchParams({
+      pa: STORE_UPI_ID,
+      pn: STORE_NAME,
+      am: finalTotal.toFixed(2),
+      cu: 'INR',
+      tn: 'Aura Collective Store Order',
+    });
+    return `upi://pay?${params.toString()}`;
+  }, [finalTotal]);
+
+  useEffect(() => {
+    let active = true;
+    if (!upiLink || paymentMethod !== 'UPI') {
+      setQrDataUrl('');
+      return;
+    }
+    void QRCode.toDataURL(upiLink, {
+      width: 220,
+      margin: 2,
+      color: {
+        dark: '#171614',
+        light: '#FFFFFF',
+      },
+    })
+      .then((url) => {
+        if (active) setQrDataUrl(url);
+      })
+      .catch(() => {
+        if (active) setQrDataUrl('');
+      });
+    return () => {
+      active = false;
+    };
+  }, [upiLink, paymentMethod]);
+
+  useEffect(() => {
+    return () => {
+      if (screenshotPreviewUrl) {
+        URL.revokeObjectURL(screenshotPreviewUrl);
+      }
+    };
+  }, [screenshotPreviewUrl]);
+
+  const handleScreenshotChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (!file.type.startsWith('image/')) {
+      setErrorMsg('Please attach a valid image screenshot (PNG, JPG, or WEBP).');
+      return;
+    }
+    if (screenshotPreviewUrl) {
+      URL.revokeObjectURL(screenshotPreviewUrl);
+    }
+    setErrorMsg(null);
+    setScreenshotFileName(file.name);
+    setScreenshotPreviewUrl(URL.createObjectURL(file));
+  };
+
+  const clearScreenshot = () => {
+    if (screenshotPreviewUrl) {
+      URL.revokeObjectURL(screenshotPreviewUrl);
+    }
+    setScreenshotFileName('');
+    setScreenshotPreviewUrl('');
+  };
+
+  const handleCopyUpiLink = async () => {
+    if (!upiLink) return;
+    try {
+      await navigator.clipboard.writeText(upiLink);
+      showToast('Payment link copied to clipboard.');
+    } catch {
+      showToast('Copy failed — use the UPI link or QR code shown.');
+    }
+  };
 
   const handleCheckoutSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMsg(null);
+    if (paymentMethod === 'UPI' && !screenshotFileName) {
+      setErrorMsg(
+        'Please attach your online payment screenshot to apply the ₹20 discount and place your order.'
+      );
+      return;
+    }
     setSubmitting(true);
     try {
       const order = await placeOrder({
@@ -68,9 +184,10 @@ export function CartDrawer() {
         city,
         postalCode,
         paymentMethod,
-        promoCode: appliedStudentDiscount ? normalizedPromo : undefined,
+        paymentScreenshotName: paymentMethod === 'UPI' ? screenshotFileName : undefined,
       });
       setConfirmedOrder(order);
+      clearScreenshot();
       setStep('confirmed');
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Unable to place order.');
@@ -88,10 +205,7 @@ export function CartDrawer() {
           aria-modal="true"
           aria-label="Shopping Bag"
         >
-          <div
-            className="flex-1"
-            onClick={() => setIsCartOpen(false)}
-          />
+          <div className="flex-1" onClick={() => setIsCartOpen(false)} />
 
           <motion.aside
             initial={{ x: '100%' }}
@@ -150,10 +264,18 @@ export function CartDrawer() {
                     </p>
                     <p className="text-stone-600 dark:text-stone-300">
                       <span className="font-medium text-[#171614] dark:text-[#F2EFE9]">Payment:</span>{' '}
-                      {confirmedOrder.paymentMethod} ·{' '}
+                      {confirmedOrder.paymentMethod === 'UPI'
+                        ? 'Online Payment (UPI)'
+                        : 'Cash on Delivery'}{' '}
+                      ·{' '}
                       <span className="font-mono-tabular font-semibold">
                         ₹{confirmedOrder.totalAmount.toLocaleString('en-IN')}
                       </span>
+                      {confirmedOrder.discountAmount > 0 && (
+                        <span className="ml-2 text-xs text-emerald-700 dark:text-emerald-400">
+                          (Saved ₹{confirmedOrder.discountAmount})
+                        </span>
+                      )}
                     </p>
                   </div>
 
@@ -275,24 +397,17 @@ export function CartDrawer() {
                     ))}
                   </ul>
 
-                  {/* Student Promo Code */}
-                  <div className="pt-2">
-                    <label className="block text-xs font-medium text-stone-600 dark:text-stone-300 mb-1.5">
-                      Student / Community Code (Try AURA15)
-                    </label>
-                    <input
-                      type="text"
-                      maxLength={32}
-                      value={promoCode}
-                      onChange={(e) => setPromoCode(e.target.value)}
-                      placeholder="Enter promo code"
-                      className="w-full px-3 py-2 text-sm rounded-md border border-stone-200 dark:border-stone-700 bg-white dark:bg-[#1C1B19] text-[#171614] dark:text-[#F2EFE9] uppercase"
-                    />
-                    {appliedStudentDiscount && (
-                      <p className="text-xs text-emerald-700 dark:text-emerald-400 mt-1">
-                        15% student discount applied (-₹{discountAmount.toLocaleString('en-IN')})
+                  {/* Online Payment Priority Perk Callout */}
+                  <div className="p-3.5 rounded-lg bg-emerald-50/70 dark:bg-emerald-950/20 border border-emerald-200/80 dark:border-emerald-800/50 text-xs text-emerald-900 dark:text-emerald-300 flex items-start gap-2.5">
+                    <Sparkles className="w-4 h-4 shrink-0 mt-0.5 text-emerald-700 dark:text-emerald-400" />
+                    <div>
+                      <p className="font-semibold">
+                        Online Payment Priority: Instant ₹20 Off
                       </p>
-                    )}
+                      <p className="text-[11px] opacity-90 mt-0.5">
+                        Pay online via auto-generated UPI link or QR code at checkout and attach your payment screenshot to get ₹20 off automatically.
+                      </p>
+                    </div>
                   </div>
                 </div>
               ) : (
@@ -393,27 +508,220 @@ export function CartDrawer() {
                     </div>
                   </div>
 
-                  <div>
-                    <label className="block text-xs font-medium text-stone-600 dark:text-stone-300 mb-1.5">
-                      Payment Method
+                  {/* 2 Payment Systems: Online Payment (Main Priority) & Cash on Delivery */}
+                  <div className="space-y-2.5">
+                    <label className="block text-xs font-medium text-stone-600 dark:text-stone-300">
+                      Payment System
                     </label>
-                    <div className="grid grid-cols-3 gap-2">
-                      {(['COD', 'UPI', 'Card'] as const).map((method) => (
-                        <button
-                          key={method}
-                          type="button"
-                          onClick={() => setPaymentMethod(method)}
-                          className={`py-2 text-xs font-medium rounded-md border transition-colors cursor-pointer ${
-                            paymentMethod === method
-                              ? 'border-[#9E3A2B] dark:border-[#D46A57] bg-[#9E3A2B] dark:bg-[#D46A57] text-white dark:text-[#121211]'
-                              : 'border-stone-200 dark:border-stone-700 text-stone-700 dark:text-stone-300'
-                          }`}
-                        >
-                          {method === 'COD' ? 'Cash on Delivery' : method}
-                        </button>
-                      ))}
+
+                    <div className="space-y-2">
+                      {/* Primary Option: Online Payment */}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setPaymentMethod('UPI');
+                          setErrorMsg(null);
+                        }}
+                        className={`w-full p-3.5 text-left rounded-lg border transition-colors cursor-pointer ${
+                          paymentMethod === 'UPI'
+                            ? 'border-[#9E3A2B] dark:border-[#D46A57] bg-[#9E3A2B]/8 dark:bg-[#D46A57]/12'
+                            : 'border-stone-200 dark:border-stone-700 bg-white dark:bg-[#1C1B19]'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-sm font-semibold text-[#171614] dark:text-[#F2EFE9]">
+                            Online Payment (UPI)
+                          </span>
+                          <span className="px-2 py-0.5 text-[11px] font-semibold rounded bg-emerald-700 dark:bg-emerald-500 text-white dark:text-[#121211]">
+                            Main Priority · ₹20 Off
+                          </span>
+                        </div>
+                        <p className="text-xs text-stone-500 dark:text-stone-400 mt-1">
+                          Auto-generated bill payment &amp; screenshot upload for instant ₹20 discount.
+                        </p>
+                      </button>
+
+                      {/* Secondary Option: Cash on Delivery */}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setPaymentMethod('COD');
+                          setErrorMsg(null);
+                        }}
+                        className={`w-full p-3 text-left rounded-lg border transition-colors cursor-pointer ${
+                          paymentMethod === 'COD'
+                            ? 'border-[#9E3A2B] dark:border-[#D46A57] bg-[#9E3A2B]/8 dark:bg-[#D46A57]/12'
+                            : 'border-stone-200 dark:border-stone-700 bg-white dark:bg-[#1C1B19]'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-sm font-medium text-[#171614] dark:text-[#F2EFE9]">
+                            Cash on Delivery (COD)
+                          </span>
+                          <span className="text-[11px] text-stone-500 dark:text-stone-400">
+                            Standard Rate
+                          </span>
+                        </div>
+                      </button>
                     </div>
                   </div>
+
+                  {/* Device-Aware Online Payment Block (Mobile Link / PC QR Code + Screenshot) */}
+                  {paymentMethod === 'UPI' && (
+                    <div className="p-4 rounded-lg bg-white dark:bg-[#1C1B19] border border-stone-200 dark:border-stone-800 space-y-3.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-[#9E3A2B] dark:text-[#D46A57]">
+                          {isMobile && !showQrOnMobile ? (
+                            <Smartphone className="w-4 h-4" />
+                          ) : (
+                            <QrCode className="w-4 h-4" />
+                          )}
+                          <span>
+                            {isMobile && !showQrOnMobile
+                              ? 'Mobile UPI Payment Link'
+                              : 'Scan UPI QR Code'}
+                          </span>
+                        </div>
+
+                        <span className="font-mono-tabular text-sm font-semibold text-[#171614] dark:text-[#F2EFE9]">
+                          ₹{finalTotal.toLocaleString('en-IN')}
+                        </span>
+                      </div>
+
+                      <div className="text-[11px] text-stone-500 dark:text-stone-400 space-y-0.5">
+                        <p>
+                          Pay to:{' '}
+                          <span className="font-mono-tabular font-medium text-[#171614] dark:text-[#F2EFE9]">
+                            {STORE_UPI_ID}
+                          </span>
+                          {STORE_PAYMENT_PHONE ? ` (${STORE_PAYMENT_PHONE})` : ''}
+                        </p>
+                      </div>
+
+                      {isMobile && !showQrOnMobile ? (
+                        <div className="space-y-2">
+                          <a
+                            href={upiLink}
+                            className="w-full py-2.5 px-4 rounded-md bg-[#171614] dark:bg-[#F2EFE9] text-white dark:text-[#171614] text-xs font-semibold flex items-center justify-center gap-2 hover:opacity-90 transition-opacity"
+                          >
+                            <span>Pay ₹{finalTotal.toLocaleString('en-IN')} via UPI App</span>
+                            <ExternalLink className="w-3.5 h-3.5" />
+                          </a>
+
+                          <div className="flex items-center justify-between gap-2">
+                            <button
+                              type="button"
+                              onClick={() => void handleCopyUpiLink()}
+                              className="inline-flex items-center gap-1.5 text-[11px] font-medium text-stone-600 dark:text-stone-300 hover:underline cursor-pointer"
+                            >
+                              <Copy className="w-3 h-3" />
+                              <span>Copy Payment Link</span>
+                            </button>
+
+                            <button
+                              type="button"
+                              onClick={() => setShowQrOnMobile(true)}
+                              className="inline-flex items-center gap-1 text-[11px] font-medium text-[#9E3A2B] dark:text-[#D46A57] hover:underline cursor-pointer"
+                            >
+                              <QrCode className="w-3 h-3" />
+                              <span>Show QR Instead</span>
+                            </button>
+                          </div>
+                        </div>
+                      ) : (
+                        <div className="flex flex-col items-center gap-2.5 py-1">
+                          {qrDataUrl ? (
+                            <div className="p-2.5 rounded-lg bg-white border border-stone-200">
+                              <img
+                                src={qrDataUrl}
+                                alt={`UPI QR code for ₹${finalTotal}`}
+                                className="w-44 h-44 object-contain"
+                              />
+                            </div>
+                          ) : (
+                            <div className="w-44 h-44 rounded-lg bg-stone-100 dark:bg-stone-800 flex items-center justify-center text-xs text-stone-500">
+                              Generating QR code...
+                            </div>
+                          )}
+
+                          <p className="text-[11px] text-center text-stone-500 dark:text-stone-400">
+                            Scan with GPay, PhonePe, Paytm, or BHIM to pay{' '}
+                            <span className="font-mono-tabular font-semibold text-[#171614] dark:text-[#F2EFE9]">
+                              ₹{finalTotal.toLocaleString('en-IN')}
+                            </span>{' '}
+                            (₹20 discount already deducted).
+                          </p>
+
+                          <div className="flex items-center gap-3">
+                            <button
+                              type="button"
+                              onClick={() => void handleCopyUpiLink()}
+                              className="inline-flex items-center gap-1.5 text-[11px] font-medium text-stone-600 dark:text-stone-300 hover:underline cursor-pointer"
+                            >
+                              <Copy className="w-3 h-3" />
+                              <span>Copy UPI Link</span>
+                            </button>
+                            {isMobile && (
+                              <button
+                                type="button"
+                                onClick={() => setShowQrOnMobile(false)}
+                                className="inline-flex items-center gap-1 text-[11px] font-medium text-[#9E3A2B] dark:text-[#D46A57] hover:underline cursor-pointer"
+                              >
+                                <Smartphone className="w-3 h-3" />
+                                <span>Use Mobile Link</span>
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                      )}
+
+                      {/* Screenshot Attachment */}
+                      <div className="pt-3 border-t border-stone-200 dark:border-stone-800 space-y-2">
+                        <label className="block text-xs font-semibold text-[#171614] dark:text-[#F2EFE9]">
+                          Attach Payment Screenshot (Get ₹20 Discount) *
+                        </label>
+
+                        {!screenshotPreviewUrl ? (
+                          <label className="flex items-center justify-center gap-2 px-3 py-3 rounded-md border border-dashed border-stone-300 dark:border-stone-700 bg-[#FAF9F6] dark:bg-[#121211] text-xs font-medium text-stone-600 dark:text-stone-300 hover:border-[#9E3A2B] dark:hover:border-[#D46A57] transition-colors cursor-pointer">
+                            <ImagePlus className="w-4 h-4 text-[#9E3A2B] dark:text-[#D46A57]" />
+                            <span>Upload UPI Payment Screenshot</span>
+                            <input
+                              type="file"
+                              accept="image/*"
+                              onChange={handleScreenshotChange}
+                              className="sr-only"
+                            />
+                          </label>
+                        ) : (
+                          <div className="flex items-center justify-between gap-3 p-2.5 rounded-md border border-emerald-300/70 dark:border-emerald-700/60 bg-emerald-50/50 dark:bg-emerald-950/20">
+                            <div className="flex items-center gap-2.5 min-w-0">
+                              <img
+                                src={screenshotPreviewUrl}
+                                alt="Payment screenshot preview"
+                                className="w-10 h-10 object-cover rounded border border-stone-200 dark:border-stone-700 shrink-0"
+                              />
+                              <div className="min-w-0">
+                                <p className="text-xs font-medium text-emerald-800 dark:text-emerald-300 truncate">
+                                  {screenshotFileName}
+                                </p>
+                                <p className="text-[11px] text-emerald-700 dark:text-emerald-400">
+                                  Screenshot attached · ₹20 off applied
+                                </p>
+                              </div>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={clearScreenshot}
+                              aria-label="Remove screenshot"
+                              className="p-1.5 text-stone-500 hover:text-red-600 dark:hover:text-red-400 cursor-pointer"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  )}
 
                   {errorMsg && (
                     <p className="text-xs text-red-600 dark:text-red-400">{errorMsg}</p>
@@ -432,7 +740,7 @@ export function CartDrawer() {
                   </div>
                   {discountAmount > 0 && (
                     <div className="flex justify-between text-emerald-700 dark:text-emerald-400">
-                      <span>Student Discount (15%)</span>
+                      <span>Online Payment Discount</span>
                       <span className="font-mono-tabular">-₹{discountAmount.toLocaleString('en-IN')}</span>
                     </div>
                   )}

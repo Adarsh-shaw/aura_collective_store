@@ -3,7 +3,7 @@ import { STORE_CONTACT_EMAIL, STORE_NAME } from '../data/catalog';
 import type { CategoryName, CollectionName } from '../types/store';
 
 export function Footer() {
-  const { setSelectedCategory, setSelectedCollection, setIsAdminView } = useStore();
+  const { setSelectedCategory, setSelectedCollection } = useStore();
 
   const jumpToCollection = (col: CollectionName) => {
     setSelectedCategory('All');
@@ -84,13 +84,6 @@ export function Footer() {
           </p>
           <p>Small-Batch Leather Atelier & Dispatch</p>
           <p>Mon – Sat · 10:30 AM – 7:00 PM IST</p>
-          <button
-            type="button"
-            onClick={() => setIsAdminView(true)}
-            className="pt-1 inline-block font-medium text-[#9E3A2B] dark:text-[#D46A57] hover:underline cursor-pointer"
-          >
-            Owner Admin Studio
-          </button>
         </div>
       </div>
 

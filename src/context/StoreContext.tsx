@@ -54,7 +54,7 @@ interface CheckoutPayload {
   city: string;
   postalCode: string;
   paymentMethod: PaymentMethod;
-  promoCode?: string;
+  paymentScreenshotName?: string;
 }
 
 interface StoreContextValue {
@@ -67,9 +67,10 @@ interface StoreContextValue {
   authReady: boolean;
   isAdmin: boolean;
   profile: UserProfile | null;
+  registeredUsers: UserProfile[];
+  usersFetchError: string | null;
   signInWithGoogle: () => Promise<void>;
   signOutUser: () => Promise<void>;
-  verifyStudentStatus: (studentEmail: string) => Promise<void>;
   saveCustomMeasurements: (notes: string) => Promise<void>;
 
   // Catalog & Filters
@@ -169,6 +170,9 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
   const [authReady, setAuthReady] = useState(false);
   const [profile, setProfile] = useState<UserProfile | null>(null);
+  const [hasAdminRegistryDoc, setHasAdminRegistryDoc] = useState(false);
+  const [registeredUsers, setRegisteredUsers] = useState<UserProfile[]>([]);
+  const [usersFetchError, setUsersFetchError] = useState<string | null>(null);
 
   const [firestoreProducts, setFirestoreProducts] = useState<Record<string, Product>>({});
   const [selectedCollection, setSelectedCollection] = useState<CollectionName | 'All'>('All');
@@ -267,8 +271,8 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   const isAdmin = Boolean(
     user &&
       user.emailVerified &&
-      user.email &&
-      STUDIO_ADMIN_EMAILS.includes(user.email.toLowerCase())
+      ((user.email && STUDIO_ADMIN_EMAILS.includes(user.email.toLowerCase())) ||
+        hasAdminRegistryDoc)
   );
 
   // Merge local instant catalog with real-time Firestore updates
@@ -338,6 +342,9 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
 
       if (!nextUser) {
         setProfile(null);
+        setHasAdminRegistryDoc(false);
+        setRegisteredUsers([]);
+        setUsersFetchError(null);
         setOrders([]);
         try {
           const savedCart = localStorage.getItem(GUEST_CART_KEY);
@@ -351,7 +358,17 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         return;
       }
 
-      if (!nextUser.emailVerified) return;
+      if (!nextUser.emailVerified) {
+        setHasAdminRegistryDoc(false);
+        return;
+      }
+
+      try {
+        const adminSnap = await getDoc(doc(db, 'admins', nextUser.uid));
+        setHasAdminRegistryDoc(adminSnap.exists());
+      } catch {
+        setHasAdminRegistryDoc(false);
+      }
 
       // Ensure UserProfile exists and merge any guest bag/wishlist items
       const profilePath = `users/${nextUser.uid}`;
@@ -385,12 +402,12 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
               title: item.title.slice(0, BLUEPRINT_LIMITS.TITLE_MAX),
               collection: item.collection.slice(0, 60),
               price: item.price,
-              size: item.size.slice(0, 20),
+              size: item.size.slice(0, BLUEPRINT_LIMITS.SIZE_MAX),
               ...(item.customNotes
                 ? { customNotes: item.customNotes.slice(0, BLUEPRINT_LIMITS.CUSTOM_NOTES_MAX) }
                 : {}),
               quantity: Math.min(Math.max(1, Math.round(item.quantity)), BLUEPRINT_LIMITS.MAX_QUANTITY),
-              imageUrl: item.imageUrl.slice(0, 500),
+              imageUrl: item.imageUrl.slice(0, BLUEPRINT_LIMITS.IMAGE_URL_MAX),
               updatedAt: serverTimestamp(),
             });
           }
@@ -407,7 +424,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
               productId: w.productId,
               title: w.title.slice(0, BLUEPRINT_LIMITS.TITLE_MAX),
               price: w.price,
-              imageUrl: w.imageUrl.slice(0, 500),
+              imageUrl: w.imageUrl.slice(0, BLUEPRINT_LIMITS.IMAGE_URL_MAX),
               addedAt: serverTimestamp(),
             });
           }
@@ -614,6 +631,45 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     };
   }, [authReady, user, isAdmin]);
 
+  // Admin-only real-time listener for registered store users
+  useEffect(() => {
+    if (!authReady || !user || !user.emailVerified || !isAdmin || !isAdminView) {
+      return;
+    }
+
+    setUsersFetchError(null);
+    const unsubUsers = onSnapshot(
+      collection(db, 'users'),
+      (snap) => {
+        const list: UserProfile[] = snap.docs
+          .map((d) => {
+            const data = d.data();
+            return {
+              uid: String(data.uid || d.id),
+              displayName: String(data.displayName || 'Aura Guest'),
+              email: String(data.email || ''),
+              darkMode: typeof data.darkMode === 'boolean' ? data.darkMode : undefined,
+              studentVerified: Boolean(data.studentVerified),
+              studentEmail: data.studentEmail ? String(data.studentEmail) : undefined,
+              studentCode: data.studentCode ? String(data.studentCode) : undefined,
+              savedMeasurements: data.savedMeasurements ? String(data.savedMeasurements) : undefined,
+              updatedAt: toDate(data.updatedAt),
+            };
+          })
+          .sort((a, b) => (b.updatedAt?.getTime() ?? 0) - (a.updatedAt?.getTime() ?? 0));
+        setRegisteredUsers(list);
+      },
+      (error) => {
+        console.warn('Unable to list users collection:', error);
+        setUsersFetchError(
+          'Your signed-in account does not currently have Firestore rules permission to list all user profiles.'
+        );
+      }
+    );
+
+    return () => unsubUsers();
+  }, [authReady, user, isAdmin, isAdminView]);
+
   const signInWithGoogle = async () => {
     try {
       await signInWithPopup(auth, googleProvider);
@@ -627,29 +683,6 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   const signOutUser = async () => {
     await signOut(auth);
     showToast('Signed out of your AURA COLLECTIVE STORE account.');
-  };
-
-  const verifyStudentStatus = async (studentEmail: string) => {
-    const cleanEmail = studentEmail.trim().slice(0, 160);
-    if (!cleanEmail.includes('@') || cleanEmail.length < 5) {
-      throw new Error('Please enter a valid academic or student email address.');
-    }
-    if (!user || !user.emailVerified) {
-      await signInWithGoogle();
-      return;
-    }
-    const path = `users/${user.uid}`;
-    try {
-      await updateDoc(doc(db, 'users', user.uid), {
-        studentVerified: true,
-        studentEmail: cleanEmail,
-        studentCode: 'AURA15',
-        updatedAt: serverTimestamp(),
-      });
-      showToast('Student status verified. Use code AURA15 for 15% off.');
-    } catch (err) {
-      handleFirestoreError(err, OperationType.UPDATE, path);
-    }
   };
 
   const saveCustomMeasurements = async (notes: string) => {
@@ -706,7 +739,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     const cleanDesc = product.description.trim().slice(0, 800);
     const cleanFabric = product.fabric.trim().slice(0, 160);
     const cleanArtisan = product.artisanNote.trim().slice(0, 300);
-    const cleanImg = product.imageUrl.trim().slice(0, 500);
+    const cleanImg = product.imageUrl.trim();
     const cleanTag = product.tag?.trim().slice(0, 40);
     const cleanPrice = Number(product.price);
     const cleanOriginalPrice = product.originalPrice ? Number(product.originalPrice) : undefined;
@@ -726,7 +759,10 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     if (cleanDesc.length < 2) throw new Error('Please enter a handbag description.');
     if (cleanFabric.length < 2) throw new Error('Please specify the material or leather.');
     if (cleanArtisan.length < 2) throw new Error('Please enter a hardware & craft note.');
-    if (cleanImg.length < 5) throw new Error('Please select or provide a valid product image.');
+    if (cleanImg.length < 5) throw new Error('Please select, upload, or paste a valid product image.');
+    if (cleanImg.length > BLUEPRINT_LIMITS.IMAGE_URL_MAX) {
+      throw new Error('Product image is too large to store. Please upload a smaller photo or paste an image URL.');
+    }
     if (cleanSizes.length === 0) throw new Error('Select at least one edition or strap option.');
 
     const path = `products/${cleanId}`;
@@ -794,7 +830,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   };
 
   const addToCart = async (product: Product, size: string, customNotes?: string) => {
-    const cleanSize = size.trim().slice(0, 20) || 'M';
+    const cleanSize = size.trim().slice(0, BLUEPRINT_LIMITS.SIZE_MAX) || 'Medium';
     const cleanNotes = customNotes?.trim().slice(0, BLUEPRINT_LIMITS.CUSTOM_NOTES_MAX);
     const cartItemId = makeCartItemId(product.id, cleanSize);
 
@@ -823,7 +859,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
             size: cleanSize,
             ...(cleanNotes ? { customNotes: cleanNotes } : {}),
             quantity: 1,
-            imageUrl: product.imageUrl.slice(0, 500),
+            imageUrl: product.imageUrl.slice(0, BLUEPRINT_LIMITS.IMAGE_URL_MAX),
             updatedAt: serverTimestamp(),
           });
         }
@@ -915,7 +951,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
             productId: product.id,
             title: product.title.slice(0, BLUEPRINT_LIMITS.TITLE_MAX),
             price: product.price,
-            imageUrl: product.imageUrl.slice(0, 500),
+            imageUrl: product.imageUrl.slice(0, BLUEPRINT_LIMITS.IMAGE_URL_MAX),
             addedAt: serverTimestamp(),
           });
           showToast(`Saved ${product.title} to your wishlist.`);
@@ -979,9 +1015,17 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       throw new Error('Please enter a valid city and PIN code.');
     }
 
-    const cleanPromo = payload.promoCode?.trim().toUpperCase().slice(0, 32);
-    const isStudentPromo = cleanPromo === 'AURA15' || cleanPromo === 'PREETIZEN15';
-    const discountAmount = isStudentPromo ? Math.round(cartSubtotal * 0.15) : 0;
+    if (payload.paymentMethod === 'Card') {
+      throw new Error('Please choose Online Payment (UPI) or Cash on Delivery.');
+    }
+    const isOnlinePayment = payload.paymentMethod === 'UPI';
+    const cleanScreenshotName = payload.paymentScreenshotName?.trim().slice(0, 80);
+    if (isOnlinePayment && !cleanScreenshotName) {
+      throw new Error('Please attach your online payment screenshot to receive the ₹20 discount and confirm your order.');
+    }
+
+    const discountAmount = isOnlinePayment && cartSubtotal > 20 ? 20 : 0;
+    const cleanPromo = discountAmount > 0 ? 'ONLINE20' : undefined;
     const discountedSubtotal = Math.max(0, cartSubtotal - discountAmount);
     const shippingAmount = discountedSubtotal >= 1999 ? 0 : 99;
     const totalAmount = Math.max(1, discountedSubtotal + shippingAmount);
@@ -990,10 +1034,13 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       50,
       cart.reduce((sum, item) => sum + item.quantity, 0)
     );
-    const itemsSummary = cart
-      .map((i) => `${i.title} (${i.size}) x${i.quantity}`)
-      .join(', ')
-      .slice(0, 600);
+    const screenshotSuffix =
+      isOnlinePayment && cleanScreenshotName
+        ? ` [Payment Screenshot: ${cleanScreenshotName}]`
+        : '';
+    const itemsSummary = (
+      cart.map((i) => `${i.title} (${i.size}) x${i.quantity}`).join(', ') + screenshotSuffix
+    ).slice(0, 600);
 
     const orderId = `AURA_${Date.now()}_${Math.random().toString(36).slice(2, 6).toUpperCase()}`;
     const orderPath = `orders/${orderId}`;
@@ -1026,7 +1073,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
           userId: user.uid,
           productId: item.productId,
           title: item.title.slice(0, BLUEPRINT_LIMITS.TITLE_MAX),
-          size: item.size.slice(0, 20),
+          size: item.size.slice(0, BLUEPRINT_LIMITS.SIZE_MAX),
           ...(item.customNotes
             ? { customNotes: item.customNotes.slice(0, BLUEPRINT_LIMITS.CUSTOM_NOTES_MAX) }
             : {}),
@@ -1137,7 +1184,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
 
     const rawAuthor = (activeUser.displayName || 'Verified Buyer').trim();
     const authorName = (rawAuthor.length >= 2 ? rawAuthor : 'Verified Buyer').slice(0, 80);
-    const cleanSize = sizePurchased.trim().slice(0, 20) || 'Medium';
+    const cleanSize = sizePurchased.trim().slice(0, BLUEPRINT_LIMITS.SIZE_MAX) || 'Medium';
     const reviewId = `rev_${Date.now()}_${sanitizeIdPart(activeUser.uid).slice(0, 8)}`;
     const path = `reviews/${reviewId}`;
     try {
@@ -1172,7 +1219,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     if (cleanComment.length < BLUEPRINT_LIMITS.REVIEW_COMMENT_MIN) {
       throw new Error('Please write at least 4 characters about craftsmanship and carry.');
     }
-    const cleanSize = sizePurchased.trim().slice(0, 20) || 'Medium';
+    const cleanSize = sizePurchased.trim().slice(0, BLUEPRINT_LIMITS.SIZE_MAX) || 'Medium';
     const path = `reviews/${reviewId}`;
     try {
       await updateDoc(doc(db, 'reviews', reviewId), {
@@ -1207,9 +1254,10 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         authReady,
         isAdmin,
         profile,
+        registeredUsers,
+        usersFetchError,
         signInWithGoogle,
         signOutUser,
-        verifyStudentStatus,
         saveCustomMeasurements,
         products,
         allProducts,

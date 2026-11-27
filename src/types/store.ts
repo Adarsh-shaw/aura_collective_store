@@ -31,6 +31,8 @@ export const BLUEPRINT_LIMITS = {
   REVIEW_COMMENT_MIN: 4,
   REVIEW_COMMENT_MAX: 500,
   SAVED_MEASUREMENTS_MAX: 300,
+  IMAGE_URL_MAX: 300000,
+  SIZE_MAX: 40,
   MAX_QUANTITY: 20,
 } as const;
 
@@ -79,6 +81,13 @@ export interface UserProfile {
   studentEmail?: string;
   studentCode?: string;
   savedMeasurements?: string;
+  updatedAt?: Date;
+}
+
+export interface AdminAccountInfo {
+  email: string;
+  role: string;
+  firestoreRuleSynced: boolean;
 }
 
 export interface OrderItem {

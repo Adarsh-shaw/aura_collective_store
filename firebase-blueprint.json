@@ -46,7 +46,7 @@
         },
         "imageUrl": {
           "type": "string",
-          "maxLength": 500
+          "maxLength": 300000
         },
         "sizes": {
           "type": "array"
@@ -131,7 +131,7 @@
         },
         "size": {
           "type": "string",
-          "maxLength": 20
+          "maxLength": 40
         },
         "customNotes": {
           "type": "string",
@@ -142,7 +142,7 @@
         },
         "imageUrl": {
           "type": "string",
-          "maxLength": 500
+          "maxLength": 300000
         },
         "updatedAt": {
           "type": "string",
@@ -170,7 +170,7 @@
         },
         "imageUrl": {
           "type": "string",
-          "maxLength": 500
+          "maxLength": 300000
         },
         "addedAt": {
           "type": "string",
@@ -279,7 +279,7 @@
         },
         "size": {
           "type": "string",
-          "maxLength": 20
+          "maxLength": 40
         },
         "customNotes": {
           "type": "string",
@@ -321,7 +321,7 @@
         },
         "sizePurchased": {
           "type": "string",
-          "maxLength": 20
+          "maxLength": 40
         },
         "rating": {
           "type": "integer"

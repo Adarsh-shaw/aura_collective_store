@@ -1,8 +1,8 @@
 import { useState } from 'react';
-import { Heart, LogOut, Package, RefreshCw, X } from 'lucide-react';
+import { Heart, LogOut, Mail, Package, RefreshCw, X } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
 import { useStore } from '../context/StoreContext';
-import type { OrderStatus } from '../types/store';
+import { STORE_CONTACT_EMAIL } from '../data/catalog';
 
 export function OrdersModal() {
   const {
@@ -11,12 +11,10 @@ export function OrdersModal() {
     user,
     isAdmin,
     setIsAdminView,
-    profile,
     signInWithGoogle,
     signOutUser,
     orders,
     cancelOrder,
-    updateOrderStatusAsAdmin,
     syncCatalogToFirestore,
     wishlist,
     products,
@@ -61,7 +59,6 @@ export function OrdersModal() {
               {user && (
                 <p className="text-xs text-stone-500 dark:text-stone-400">
                   {user.email}
-                  {profile?.studentVerified ? ' · Student 15% Active' : ''}
                   {isAdmin ? ' · Studio Admin' : ''}
                 </p>
               )}
@@ -179,7 +176,8 @@ export function OrdersModal() {
                             {order.id}
                           </p>
                           <p className="text-xs text-stone-500 dark:text-stone-400">
-                            {order.customerName} · {order.city} · {order.paymentMethod}
+                            {order.customerName} · {order.city} ·{' '}
+                            {order.paymentMethod === 'UPI' ? 'Online Payment (UPI)' : order.paymentMethod}
                           </p>
                         </div>
                         <div className="text-right">
@@ -196,38 +194,41 @@ export function OrdersModal() {
                         {order.itemsSummary}
                       </p>
 
-                      <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-stone-100 dark:border-stone-800">
-                        {order.status === 'Placed' && (
-                          <button
-                            type="button"
-                            onClick={() => void cancelOrder(order.id)}
-                            className="text-xs font-medium text-red-600 dark:text-red-400 hover:underline cursor-pointer"
-                          >
-                            Cancel Order
-                          </button>
-                        )}
-
-                        {isAdmin && (
-                          <div className="flex items-center gap-2 ml-auto">
-                            <span className="text-xs text-stone-500">Update Status:</span>
-                            <select
-                              value={order.status}
-                              onChange={(e) =>
-                                void updateOrderStatusAsAdmin(
-                                  order.id,
-                                  e.target.value as OrderStatus
-                                )
-                              }
-                              className="px-2 py-1 text-xs rounded border border-stone-300 dark:border-stone-700 bg-transparent text-[#171614] dark:text-[#F2EFE9]"
+                      <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-stone-100 dark:border-stone-800 text-xs">
+                        {order.status === 'Placed' ? (
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => void cancelOrder(order.id)}
+                              className="font-medium text-red-600 dark:text-red-400 hover:underline cursor-pointer"
                             >
-                              {(['Placed', 'Crafting', 'Dispatched', 'Delivered', 'Cancelled'] as const).map(
-                                (st) => (
-                                  <option key={st} value={st} className="dark:bg-[#1C1B19]">
-                                    {st}
-                                  </option>
-                                )
-                              )}
-                            </select>
+                              Cancel Order
+                            </button>
+                            <span className="text-stone-500 dark:text-stone-400 inline-flex items-center gap-1.5">
+                              <span>Need changes or follow-up order?</span>
+                              <a
+                                href={`mailto:${STORE_CONTACT_EMAIL}?subject=${encodeURIComponent(`Order Inquiry: ${order.id}`)}`}
+                                className="inline-flex items-center gap-1 font-medium text-[#9E3A2B] dark:text-[#D46A57] hover:underline"
+                              >
+                                <Mail className="w-3 h-3" />
+                                <span>{STORE_CONTACT_EMAIL}</span>
+                              </a>
+                            </span>
+                          </>
+                        ) : (
+                          <div className="w-full flex flex-wrap items-center justify-between gap-2 text-stone-500 dark:text-stone-400">
+                            <span>
+                              {order.status === 'Cancelled'
+                                ? 'Order cancelled. To reorder or ask a question:'
+                                : `Order announced by studio (${order.status}). To modify or place another order:`}
+                            </span>
+                            <a
+                              href={`mailto:${STORE_CONTACT_EMAIL}?subject=${encodeURIComponent(`Order Support: ${order.id}`)}`}
+                              className="inline-flex items-center gap-1 font-medium text-[#9E3A2B] dark:text-[#D46A57] hover:underline"
+                            >
+                              <Mail className="w-3 h-3" />
+                              <span>{STORE_CONTACT_EMAIL}</span>
+                            </a>
                           </div>
                         )}
                       </div>

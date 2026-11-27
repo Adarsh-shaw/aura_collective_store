@@ -4,6 +4,7 @@ import {
   Check,
   Eye,
   EyeOff,
+  ImagePlus,
   Layers,
   LogOut,
   MapPin,
@@ -16,13 +17,21 @@ import {
   PlusCircle,
   Search,
   ShieldAlert,
+  ShieldCheck,
   Sun,
   Trash2,
+  Upload,
   User as UserIcon,
+  Users,
 } from 'lucide-react';
 import { motion } from 'motion/react';
 import { useStore } from '../context/StoreContext';
-import { STORE_NAME } from '../data/catalog';
+import {
+  STORE_NAME,
+  STUDIO_ADMIN_ACCOUNTS,
+  STUDIO_ADMIN_EMAILS,
+} from '../data/catalog';
+import { uploadProductImageFile } from '../lib/firebase';
 import {
   BLUEPRINT_LIMITS,
   type CategoryName,
@@ -33,7 +42,7 @@ import {
 } from '../types/store';
 import { SafeImage } from './SafeImage';
 
-type AdminTab = 'upload' | 'inventory' | 'orders';
+type AdminTab = 'upload' | 'inventory' | 'orders' | 'access';
 
 const STUDIO_IMAGES = [
   {
@@ -128,6 +137,8 @@ export function AdminPage() {
     toggleDarkMode,
     user,
     isAdmin,
+    registeredUsers,
+    usersFetchError,
     signInWithGoogle,
     signOutUser,
     setIsAdminView,
@@ -147,6 +158,9 @@ export function AdminPage() {
   const [form, setForm] = useState<Product>(EMPTY_FORM);
   const [idTouched, setIdTouched] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [uploadingImage, setUploadingImage] = useState(false);
+  const [uploadedImageNote, setUploadedImageNote] = useState<string | null>(null);
+  const [customSizeInput, setCustomSizeInput] = useState('');
   const [formError, setFormError] = useState<string | null>(null);
   const [formSuccess, setFormSuccess] = useState<string | null>(null);
 
@@ -157,6 +171,9 @@ export function AdminPage() {
   const [orderStatusFilter, setOrderStatusFilter] = useState<OrderStatus | 'All'>('All');
   const [orderItemsMap, setOrderItemsMap] = useState<Record<string, OrderItem[]>>({});
   const fetchingOrdersRef = useRef<Set<string>>(new Set());
+
+  const [accessSearch, setAccessSearch] = useState('');
+  const [accessRoleFilter, setAccessRoleFilter] = useState<'All' | 'Admins' | 'Customers'>('All');
 
   // Auto-generate slug ID while creating a new product unless manually edited
   useEffect(() => {
@@ -238,6 +255,52 @@ export function AdminPage() {
     };
   }, [allProducts, firestoreProductIds, orders]);
 
+  const adminAccessData = useMemo(() => {
+    const userByEmail = new Map(
+      registeredUsers
+        .filter((u) => Boolean(u.email))
+        .map((u) => [u.email.toLowerCase(), u])
+    );
+
+    const admins = STUDIO_ADMIN_ACCOUNTS.map((acct) => {
+      const matchedUser = userByEmail.get(acct.email.toLowerCase());
+      const isCurrentUser =
+        Boolean(user?.email) && user?.email?.toLowerCase() === acct.email.toLowerCase();
+      return {
+        ...acct,
+        matchedUser,
+        isCurrentUser,
+        hasSignedIn: Boolean(matchedUser) || isCurrentUser,
+      };
+    });
+
+    const firestoreSyncedCount = admins.filter((a) => a.firestoreRuleSynced).length;
+    const signedInAdminsCount = admins.filter((a) => a.hasSignedIn).length;
+
+    const q = accessSearch.trim().toLowerCase();
+    const filteredUsers = registeredUsers.filter((u) => {
+      const userIsAdmin = STUDIO_ADMIN_EMAILS.includes(u.email.toLowerCase());
+      const roleOk =
+        accessRoleFilter === 'All' ||
+        (accessRoleFilter === 'Admins' && userIsAdmin) ||
+        (accessRoleFilter === 'Customers' && !userIsAdmin);
+      const qOk =
+        !q ||
+        u.displayName.toLowerCase().includes(q) ||
+        u.email.toLowerCase().includes(q) ||
+        u.uid.toLowerCase().includes(q);
+      return roleOk && qOk;
+    });
+
+    return {
+      admins,
+      totalAdmins: admins.length,
+      firestoreSyncedCount,
+      signedInAdminsCount,
+      filteredUsers,
+    };
+  }, [registeredUsers, user, accessSearch, accessRoleFilter]);
+
   const handleToggleSize = (size: string) => {
     setForm((prev) => {
       const exists = prev.sizes.includes(size);
@@ -250,6 +313,64 @@ export function AdminPage() {
     });
   };
 
+  const handleAddCustomSize = () => {
+    const clean = customSizeInput.trim().slice(0, BLUEPRINT_LIMITS.SIZE_MAX);
+    if (!clean) return;
+    setForm((prev) => {
+      if (prev.sizes.includes(clean) || prev.sizes.length >= 10) return prev;
+      return { ...prev, sizes: [...prev.sizes, clean] };
+    });
+    setCustomSizeInput('');
+  };
+
+  const handleImageFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    if (!file.type.startsWith('image/')) {
+      setFormError('Please select a valid image file (PNG, JPG, or WEBP).');
+      return;
+    }
+
+    setFormError(null);
+    setUploadedImageNote(null);
+    setUploadingImage(true);
+    try {
+      const { url, via } = await uploadProductImageFile(file, form.id || form.title || 'handbag');
+      setForm((f) => ({ ...f, imageUrl: url }));
+      setUploadedImageNote(
+        via === 'storage'
+          ? `Uploaded "${file.name}" to Firebase Storage.`
+          : `Ready: "${file.name}" optimized for storefront & Firestore storage.`
+      );
+    } catch (err) {
+      setFormError(
+        err instanceof Error ? err.message : 'Unable to process the selected image file.'
+      );
+    } finally {
+      setUploadingImage(false);
+    }
+  };
+
+  const formatSaveError = (err: unknown): string => {
+    if (!(err instanceof Error)) return 'Could not save product.';
+    try {
+      const parsed = JSON.parse(err.message) as { error?: string; path?: string };
+      if (parsed?.error) {
+        if (
+          parsed.error.toLowerCase().includes('permission') ||
+          parsed.error.toLowerCase().includes('insufficient')
+        ) {
+          return 'Firestore permission denied while saving. Deploy the updated firestore.rules to your Firebase project so your owner email and uploaded image size are permitted.';
+        }
+        return parsed.error;
+      }
+    } catch {
+      // plain error message
+    }
+    return err.message;
+  };
+
   const handleStartEdit = (product: Product) => {
     setEditingId(product.id);
     setIdTouched(true);
@@ -258,15 +379,19 @@ export function AdminPage() {
       originalPrice: product.originalPrice || undefined,
       tag: product.tag || '',
     });
+    setUploadedImageNote(null);
     setFormError(null);
     setFormSuccess(null);
     setActiveTab('upload');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
   const handleResetForm = () => {
     setEditingId(null);
     setIdTouched(false);
     setForm(EMPTY_FORM);
+    setUploadedImageNote(null);
+    setCustomSizeInput('');
     setFormError(null);
     setFormSuccess(null);
     setActiveTab('upload');
@@ -274,6 +399,10 @@ export function AdminPage() {
 
   const handleSubmitProduct = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (uploadingImage) {
+      setFormError('Please wait for the selected image to finish processing.');
+      return;
+    }
     setFormError(null);
     setFormSuccess(null);
     setSaving(true);
@@ -287,9 +416,11 @@ export function AdminPage() {
       if (!editingId) {
         setForm(EMPTY_FORM);
         setIdTouched(false);
+        setUploadedImageNote(null);
+        setCustomSizeInput('');
       }
     } catch (err) {
-      setFormError(err instanceof Error ? err.message : 'Could not save product.');
+      setFormError(formatSaveError(err));
     } finally {
       setSaving(false);
     }
@@ -435,6 +566,19 @@ export function AdminPage() {
               <Package className="w-4 h-4" />
               <span>Live Orders ({orders.length})</span>
             </button>
+
+            <button
+              type="button"
+              onClick={() => setActiveTab('access')}
+              className={`flex items-center gap-2.5 px-3.5 py-2.5 rounded-md text-sm font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                activeTab === 'access'
+                  ? 'bg-[#9E3A2B] dark:bg-[#D46A57] text-white dark:text-[#121211]'
+                  : 'text-stone-600 dark:text-stone-300 hover:bg-stone-100 dark:hover:bg-stone-800/70'
+              }`}
+            >
+              <ShieldCheck className="w-4 h-4" />
+              <span>Admin Access ({adminAccessData.totalAdmins})</span>
+            </button>
           </nav>
         </div>
 
@@ -481,7 +625,9 @@ export function AdminPage() {
                   : 'Upload New Handbag'
                 : activeTab === 'inventory'
                 ? 'Catalog Inventory'
-                : 'Customer Orders (Full Details)'}
+                : activeTab === 'orders'
+                ? 'Customer Orders (Full Details)'
+                : 'Admin Studio Access'}
             </span>
           </div>
 
@@ -506,7 +652,7 @@ export function AdminPage() {
         </header>
 
         {/* KPI Summary Strip */}
-        <div className="px-4 sm:px-8 py-4 border-b border-stone-200 dark:border-stone-800 grid grid-cols-2 sm:grid-cols-4 gap-4 bg-white/50 dark:bg-[#1C1B19]/40">
+        <div className="px-4 sm:px-8 py-4 border-b border-stone-200 dark:border-stone-800 grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-4 bg-white/50 dark:bg-[#1C1B19]/40">
           <div>
             <p className="text-xs text-stone-500 dark:text-stone-400">Active Handbags</p>
             <p className="font-mono-tabular text-xl font-semibold mt-0.5">
@@ -531,6 +677,21 @@ export function AdminPage() {
               {stats.openOrders}
             </p>
           </div>
+          <button
+            type="button"
+            onClick={() => setActiveTab('access')}
+            className="text-left group cursor-pointer"
+          >
+            <p className="text-xs text-stone-500 dark:text-stone-400 group-hover:text-[#9E3A2B] dark:group-hover:text-[#D46A57] transition-colors">
+              Admin Studio Access
+            </p>
+            <p className="font-mono-tabular text-xl font-semibold mt-0.5">
+              {adminAccessData.totalAdmins}{' '}
+              <span className="text-xs font-sans font-normal text-stone-500 dark:text-stone-400">
+                people
+              </span>
+            </p>
+          </button>
         </div>
 
         {/* Main Workspace Body */}
@@ -585,7 +746,7 @@ export function AdminPage() {
                       required
                       disabled={Boolean(editingId)}
                       maxLength={64}
-                      pattern="^[a-zA-Z0-9_\-]+$"
+                      pattern="^[a-zA-Z0-9_-]+$"
                       value={form.id}
                       onChange={(e) => {
                         setIdTouched(true);
@@ -668,9 +829,12 @@ export function AdminPage() {
                       required
                       min={1}
                       max={500000}
-                      value={form.price}
+                      value={form.price > 0 ? form.price : ''}
                       onChange={(e) =>
-                        setForm((f) => ({ ...f, price: Number(e.target.value) }))
+                        setForm((f) => ({
+                          ...f,
+                          price: e.target.value ? Number(e.target.value) : 0,
+                        }))
                       }
                       className="w-full px-3 py-2 text-sm font-mono-tabular rounded-md border border-stone-200 dark:border-stone-700 bg-[#FAF9F6] dark:bg-[#121211]"
                     />
@@ -705,9 +869,12 @@ export function AdminPage() {
                       required
                       min={0}
                       max={10000}
-                      value={form.stock}
+                      value={Number.isFinite(form.stock) ? form.stock : ''}
                       onChange={(e) =>
-                        setForm((f) => ({ ...f, stock: Number(e.target.value) }))
+                        setForm((f) => ({
+                          ...f,
+                          stock: e.target.value === '' ? 0 : Math.max(0, Number(e.target.value)),
+                        }))
                       }
                       className="w-full px-3 py-2 text-sm font-mono-tabular rounded-md border border-stone-200 dark:border-stone-700 bg-[#FAF9F6] dark:bg-[#121211]"
                     />
@@ -761,12 +928,12 @@ export function AdminPage() {
                 </div>
 
                 {/* Size & Strap Editions */}
-                <div>
-                  <label className="block text-xs font-medium text-stone-600 dark:text-stone-300 mb-2">
+                <div className="space-y-2.5">
+                  <label className="block text-xs font-medium text-stone-600 dark:text-stone-300">
                     Available Editions & Strap Options ({form.sizes.length}/10 selected) *
                   </label>
                   <div className="flex flex-wrap gap-2">
-                    {sizePool.map((sz) => {
+                    {Array.from(new Set([...sizePool, ...form.sizes])).map((sz) => {
                       const active = form.sizes.includes(sz);
                       return (
                         <button
@@ -784,13 +951,68 @@ export function AdminPage() {
                       );
                     })}
                   </div>
+                  <div className="flex gap-2 max-w-sm">
+                    <input
+                      type="text"
+                      maxLength={BLUEPRINT_LIMITS.SIZE_MAX}
+                      value={customSizeInput}
+                      onChange={(e) => setCustomSizeInput(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          e.preventDefault();
+                          handleAddCustomSize();
+                        }
+                      }}
+                      placeholder="Add custom edition or strap..."
+                      className="flex-1 px-3 py-1.5 text-xs rounded-md border border-stone-200 dark:border-stone-700 bg-[#FAF9F6] dark:bg-[#121211]"
+                    />
+                    <button
+                      type="button"
+                      onClick={handleAddCustomSize}
+                      className="px-3 py-1.5 text-xs font-medium rounded-md border border-stone-300 dark:border-stone-700 hover:bg-stone-100 dark:hover:bg-stone-800 cursor-pointer"
+                    >
+                      Add
+                    </button>
+                  </div>
                 </div>
 
-                {/* Studio Lookbook Image Picker + Custom URL */}
+                {/* Upload New Photo + Studio Lookbook Presets + Custom URL */}
                 <div className="space-y-3">
                   <label className="block text-xs font-medium text-stone-600 dark:text-stone-300">
-                    Handbag Image (Choose Studio Lookbook Preset or Paste Image URL) *
+                    Handbag Image (Upload New Photo, Pick Preset, or Paste Image URL) *
                   </label>
+
+                  <div className="flex flex-wrap items-center gap-3">
+                    <label className="inline-flex items-center gap-2 px-4 py-2.5 rounded-md border border-dashed border-[#9E3A2B]/60 dark:border-[#D46A57]/60 bg-[#9E3A2B]/5 dark:bg-[#D46A57]/10 text-xs font-semibold text-[#9E3A2B] dark:text-[#D46A57] hover:bg-[#9E3A2B]/10 dark:hover:bg-[#D46A57]/15 transition-colors cursor-pointer">
+                      {uploadingImage ? (
+                        <Upload className="w-4 h-4 animate-pulse" />
+                      ) : (
+                        <ImagePlus className="w-4 h-4" />
+                      )}
+                      <span>
+                        {uploadingImage ? 'Processing & Uploading Photo...' : 'Upload New Photo from Device'}
+                      </span>
+                      <input
+                        type="file"
+                        accept="image/*"
+                        disabled={uploadingImage}
+                        onChange={(e) => void handleImageFileUpload(e)}
+                        className="sr-only"
+                      />
+                    </label>
+
+                    {form.imageUrl.startsWith('data:image/') && (
+                      <span className="text-[11px] font-medium text-emerald-700 dark:text-emerald-400">
+                        Uploaded photo attached ({Math.round(form.imageUrl.length / 1024)} KB)
+                      </span>
+                    )}
+                  </div>
+
+                  {uploadedImageNote && (
+                    <p className="text-[11px] text-emerald-700 dark:text-emerald-400">
+                      {uploadedImageNote}
+                    </p>
+                  )}
 
                   <div className="grid grid-cols-4 sm:grid-cols-8 gap-2">
                     {STUDIO_IMAGES.map((img) => {
@@ -799,7 +1021,10 @@ export function AdminPage() {
                         <button
                           key={img.url}
                           type="button"
-                          onClick={() => setForm((f) => ({ ...f, imageUrl: img.url }))}
+                          onClick={() => {
+                            setUploadedImageNote(null);
+                            setForm((f) => ({ ...f, imageUrl: img.url }));
+                          }}
                           title={img.label}
                           className={`relative aspect-[4/3] rounded overflow-hidden border-2 transition-all cursor-pointer ${
                             selected
@@ -820,10 +1045,13 @@ export function AdminPage() {
                   <input
                     required
                     minLength={5}
-                    maxLength={500}
+                    maxLength={BLUEPRINT_LIMITS.IMAGE_URL_MAX}
                     value={form.imageUrl}
-                    onChange={(e) => setForm((f) => ({ ...f, imageUrl: e.target.value }))}
-                    placeholder="https://... or /src/assets/images/..."
+                    onChange={(e) => {
+                      setUploadedImageNote(null);
+                      setForm((f) => ({ ...f, imageUrl: e.target.value }));
+                    }}
+                    placeholder="https://... or upload a new photo above"
                     className="w-full px-3 py-2 text-xs font-mono-tabular rounded-md border border-stone-200 dark:border-stone-700 bg-[#FAF9F6] dark:bg-[#121211]"
                   />
                 </div>
@@ -977,11 +1205,13 @@ export function AdminPage() {
                       >
                         <td className="py-3 px-4">
                           <div className="flex items-center gap-3 min-w-[200px]">
-                            <img
-                              src={p.imageUrl}
-                              alt={p.title}
-                              className="w-12 h-9 object-cover rounded bg-stone-100 dark:bg-stone-800 shrink-0"
-                            />
+                            <div className="w-12 h-9 rounded overflow-hidden bg-stone-100 dark:bg-stone-800 shrink-0">
+                              <SafeImage
+                                src={p.imageUrl}
+                                alt={p.title}
+                                className="w-full h-full object-cover"
+                              />
+                            </div>
                             <div className="min-w-0">
                               <p className="font-medium text-[#171614] dark:text-[#F2EFE9] truncate">
                                 {p.title}
@@ -1219,7 +1449,11 @@ export function AdminPage() {
                             <div className="flex justify-between text-stone-600 dark:text-stone-300">
                               <span>Method</span>
                               <span className="font-semibold text-[#171614] dark:text-[#F2EFE9]">
-                                {order.paymentMethod === 'COD' ? 'Cash on Delivery' : order.paymentMethod}
+                                {order.paymentMethod === 'COD'
+                                  ? 'Cash on Delivery'
+                                  : order.paymentMethod === 'UPI'
+                                  ? 'Online Payment (UPI)'
+                                  : order.paymentMethod}
                               </span>
                             </div>
                             <div className="flex justify-between text-stone-600 dark:text-stone-300">
@@ -1320,6 +1554,254 @@ export function AdminPage() {
                   })}
                 </div>
               )}
+            </div>
+          )}
+
+          {activeTab === 'access' && (
+            <div className="space-y-8">
+              {/* Access Summary Header & Cards */}
+              <div className="space-y-4">
+                <div>
+                  <h1 className="font-display text-2xl sm:text-3xl font-semibold">
+                    Admin Studio Access
+                  </h1>
+                  <p className="text-xs sm:text-sm text-stone-500 dark:text-stone-400 mt-1">
+                    {adminAccessData.totalAdmins} people currently have access to the {STORE_NAME} Owner Admin Studio.
+                  </p>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                  <div className="p-5 rounded-lg border border-stone-200 dark:border-stone-800 bg-white dark:bg-[#1C1B19]">
+                    <p className="text-xs text-stone-500 dark:text-stone-400">
+                      Authorized Admin Studio Accounts
+                    </p>
+                    <p className="font-mono-tabular text-2xl font-semibold mt-1 text-[#171614] dark:text-[#F2EFE9]">
+                      {adminAccessData.totalAdmins}
+                    </p>
+                    <p className="text-xs text-stone-500 dark:text-stone-400 mt-1">
+                      {adminAccessData.signedInAdminsCount} of {adminAccessData.totalAdmins} signed in to store
+                    </p>
+                  </div>
+
+                  <div className="p-5 rounded-lg border border-stone-200 dark:border-stone-800 bg-white dark:bg-[#1C1B19]">
+                    <p className="text-xs text-stone-500 dark:text-stone-400">
+                      Firestore Rules Authorized
+                    </p>
+                    <p className="font-mono-tabular text-2xl font-semibold mt-1 text-emerald-700 dark:text-emerald-400">
+                      {adminAccessData.firestoreSyncedCount} / {adminAccessData.totalAdmins}
+                    </p>
+                    <p className="text-xs text-stone-500 dark:text-stone-400 mt-1">
+                      Full catalog, orders &amp; user read/write access
+                    </p>
+                  </div>
+
+                  <div className="p-5 rounded-lg border border-stone-200 dark:border-stone-800 bg-white dark:bg-[#1C1B19]">
+                    <p className="text-xs text-stone-500 dark:text-stone-400">
+                      Total Signed-In Store Accounts
+                    </p>
+                    <p className="font-mono-tabular text-2xl font-semibold mt-1 text-[#9E3A2B] dark:text-[#D46A57]">
+                      {registeredUsers.length}
+                    </p>
+                    <p className="text-xs text-stone-500 dark:text-stone-400 mt-1">
+                      Live profiles synced in Firestore /users
+                    </p>
+                  </div>
+                </div>
+              </div>
+
+              {/* Authorized Admin Studio List */}
+              <section className="space-y-3">
+                <div className="flex items-center justify-between gap-4">
+                  <h2 className="font-display text-xl font-semibold flex items-center gap-2">
+                    <ShieldCheck className="w-5 h-5 text-[#9E3A2B] dark:text-[#D46A57]" />
+                    <span>People with Admin Studio Access ({adminAccessData.totalAdmins})</span>
+                  </h2>
+                </div>
+
+                <div className="rounded-lg border border-stone-200 dark:border-stone-800 bg-white dark:bg-[#1C1B19] overflow-x-auto">
+                  <table className="w-full text-left border-collapse text-sm">
+                    <thead>
+                      <tr className="border-b border-stone-200 dark:border-stone-800 text-xs uppercase tracking-wider text-stone-500 dark:text-stone-400">
+                        <th className="py-3 px-4">Person</th>
+                        <th className="py-3 px-4">Google Email</th>
+                        <th className="py-3 px-4">Role</th>
+                        <th className="py-3 px-4">Permissions</th>
+                        <th className="py-3 px-4 text-right">Status</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-stone-100 dark:divide-stone-800">
+                      {adminAccessData.admins.map((acct) => (
+                        <tr
+                          key={acct.email}
+                          className="hover:bg-stone-50/70 dark:hover:bg-stone-800/30 transition-colors"
+                        >
+                          <td className="py-3.5 px-4">
+                            <div className="flex items-center gap-2">
+                              <span className="font-medium text-[#171614] dark:text-[#F2EFE9]">
+                                {acct.matchedUser?.displayName ||
+                                  (acct.isCurrentUser ? user.displayName || 'Studio Owner' : 'Pending Sign-In')}
+                              </span>
+                              {acct.isCurrentUser && (
+                                <span className="px-2 py-0.5 text-[11px] font-semibold rounded bg-[#9E3A2B]/12 dark:bg-[#D46A57]/20 text-[#9E3A2B] dark:text-[#D46A57]">
+                                  You
+                                </span>
+                              )}
+                            </div>
+                          </td>
+                          <td className="py-3.5 px-4 font-mono-tabular text-xs text-stone-700 dark:text-stone-300">
+                            {acct.email}
+                          </td>
+                          <td className="py-3.5 px-4 text-xs text-stone-600 dark:text-stone-300 whitespace-nowrap">
+                            {acct.role}
+                          </td>
+                          <td className="py-3.5 px-4 whitespace-nowrap">
+                            {acct.firestoreRuleSynced ? (
+                              <span className="inline-flex items-center gap-1 text-xs font-medium text-emerald-700 dark:text-emerald-400">
+                                <Check className="w-3.5 h-3.5" />
+                                <span>Full Studio &amp; Firestore DB</span>
+                              </span>
+                            ) : (
+                              <span className="text-xs font-medium text-amber-700 dark:text-amber-400">
+                                Studio UI Only (Not in Firestore rules)
+                              </span>
+                            )}
+                          </td>
+                          <td className="py-3.5 px-4 text-right text-xs whitespace-nowrap">
+                            {acct.hasSignedIn ? (
+                              <span className="text-stone-600 dark:text-stone-300">
+                                {acct.matchedUser?.updatedAt
+                                  ? `Active · ${formatDateTime(acct.matchedUser.updatedAt)}`
+                                  : 'Signed In'}
+                              </span>
+                            ) : (
+                              <span className="text-stone-400 dark:text-stone-500">
+                                Not signed in yet
+                              </span>
+                            )}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </section>
+
+              {/* All Registered Store Users (from Firestore /users) */}
+              <section className="space-y-4">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div>
+                    <h2 className="font-display text-xl font-semibold flex items-center gap-2">
+                      <Users className="w-5 h-5 text-stone-600 dark:text-stone-300" />
+                      <span>All Signed-In Store Accounts ({registeredUsers.length})</span>
+                    </h2>
+                    <p className="text-xs text-stone-500 dark:text-stone-400 mt-0.5">
+                      Every Google account that has signed in to {STORE_NAME}, showing Admin Studio vs Customer access.
+                    </p>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2">
+                    <div className="relative sm:w-64">
+                      <Search className="w-4 h-4 text-stone-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                      <input
+                        type="text"
+                        value={accessSearch}
+                        onChange={(e) => setAccessSearch(e.target.value)}
+                        placeholder="Search name, email, or UID..."
+                        className="w-full pl-9 pr-3 py-1.5 text-xs rounded-md border border-stone-200 dark:border-stone-800 bg-white dark:bg-[#1C1B19]"
+                      />
+                    </div>
+
+                    {(['All', 'Admins', 'Customers'] as const).map((role) => (
+                      <button
+                        key={role}
+                        type="button"
+                        onClick={() => setAccessRoleFilter(role)}
+                        className={`px-3 py-1.5 text-xs font-medium rounded-md border cursor-pointer ${
+                          accessRoleFilter === role
+                            ? 'border-[#9E3A2B] dark:border-[#D46A57] bg-[#9E3A2B] dark:bg-[#D46A57] text-white dark:text-[#121211]'
+                            : 'border-stone-200 dark:border-stone-700 text-stone-600 dark:text-stone-300'
+                        }`}
+                      >
+                        {role}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {usersFetchError ? (
+                  <div className="p-5 rounded-lg border border-amber-300/70 dark:border-amber-700/50 bg-amber-50/60 dark:bg-amber-950/20 text-xs text-amber-800 dark:text-amber-300">
+                    {usersFetchError}
+                  </div>
+                ) : adminAccessData.filteredUsers.length === 0 ? (
+                  <div className="p-8 text-center rounded-lg border border-stone-200 dark:border-stone-800 bg-white dark:bg-[#1C1B19] text-sm text-stone-500">
+                    {registeredUsers.length === 0
+                      ? 'No signed-in user profiles found in Firestore yet.'
+                      : 'No accounts match your current search or filter.'}
+                  </div>
+                ) : (
+                  <div className="rounded-lg border border-stone-200 dark:border-stone-800 bg-white dark:bg-[#1C1B19] overflow-x-auto">
+                    <table className="w-full text-left border-collapse text-sm">
+                      <thead>
+                        <tr className="border-b border-stone-200 dark:border-stone-800 text-xs uppercase tracking-wider text-stone-500 dark:text-stone-400">
+                          <th className="py-3 px-4">Account</th>
+                          <th className="py-3 px-4">Email</th>
+                          <th className="py-3 px-4">Access Level</th>
+                          <th className="py-3 px-4 text-right">Last Active</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-stone-100 dark:divide-stone-800">
+                        {adminAccessData.filteredUsers.map((account) => {
+                          const hasAdminAccess = STUDIO_ADMIN_EMAILS.includes(
+                            account.email.toLowerCase()
+                          );
+                          const isSelf = account.uid === user.uid;
+                          return (
+                            <tr
+                              key={account.uid}
+                              className="hover:bg-stone-50/70 dark:hover:bg-stone-800/30 transition-colors"
+                            >
+                              <td className="py-3 px-4">
+                                <div className="min-w-[160px]">
+                                  <div className="flex items-center gap-2">
+                                    <span className="font-medium text-[#171614] dark:text-[#F2EFE9]">
+                                      {account.displayName || 'Aura Guest'}
+                                    </span>
+                                    {isSelf && (
+                                      <span className="px-2 py-0.5 text-[11px] font-semibold rounded bg-[#9E3A2B]/12 dark:bg-[#D46A57]/20 text-[#9E3A2B] dark:text-[#D46A57]">
+                                        You
+                                      </span>
+                                    )}
+                                  </div>
+                                  <p className="font-mono-tabular text-[11px] text-stone-400 truncate max-w-[200px]">
+                                    {account.uid}
+                                  </p>
+                                </div>
+                              </td>
+                              <td className="py-3 px-4 font-mono-tabular text-xs text-stone-700 dark:text-stone-300">
+                                {account.email}
+                              </td>
+                              <td className="py-3 px-4 whitespace-nowrap">
+                                {hasAdminAccess ? (
+                                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-xs font-semibold bg-[#9E3A2B]/10 dark:bg-[#D46A57]/15 text-[#9E3A2B] dark:text-[#D46A57]">
+                                    Admin Studio
+                                  </span>
+                                ) : (
+                                  <span className="inline-flex items-center px-2 py-0.5 rounded text-xs font-medium bg-stone-100 dark:bg-stone-800 text-stone-600 dark:text-stone-300">
+                                    Customer
+                                  </span>
+                                )}
+                              </td>
+                              <td className="py-3 px-4 text-right text-xs text-stone-500 dark:text-stone-400 whitespace-nowrap">
+                                {formatDateTime(account.updatedAt)}
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </section>
             </div>
           )}
         </main>

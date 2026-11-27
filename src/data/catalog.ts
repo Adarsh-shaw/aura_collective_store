@@ -1,12 +1,35 @@
-import type { Product, Review } from '../types/store';
+import type { AdminAccountInfo, Product, Review } from '../types/store';
 
 export const STORE_NAME = 'AURA COLLECTIVE STORE';
 export const STORE_CONTACT_EMAIL = 'auracollectivestore@gmail.com';
+export const STORE_PAYMENT_PHONE = (import.meta.env.VITE_MERCHANT_PHONE || '9674610546').trim();
+export const STORE_UPI_ID =
+  (import.meta.env.VITE_MERCHANT_UPI_ID || '9674610546@ptsbi').trim();
 
-export const STUDIO_ADMIN_EMAILS = [
-  'adarshshaw336@gmail.com',
-  'deblina.mondal.25@aot.edu.in',
+export const STUDIO_ADMIN_ACCOUNTS: AdminAccountInfo[] = [
+  {
+    email: 'adarshshaw337@gmail.com',
+    role: 'Primary Studio Owner',
+    firestoreRuleSynced: true,
+  },
+  {
+    email: 'deblina.mondal.25@aot.edu.in',
+    role: 'Studio Co-Owner',
+    firestoreRuleSynced: true,
+  },
+  {
+    email: 'iabhijit.swain@gmail.com',
+    role: 'Studio Admin',
+    firestoreRuleSynced: true,
+  },
+  {
+    email: 'adarshshaw336@gmail.com',
+    role: 'Studio Co-Owner',
+    firestoreRuleSynced: true,
+  },
 ];
+
+export const STUDIO_ADMIN_EMAILS = STUDIO_ADMIN_ACCOUNTS.map((a) => a.email);
 
 export const INITIAL_CATALOG: Product[] = [
   {

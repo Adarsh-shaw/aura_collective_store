@@ -36,8 +36,10 @@ service cloud.firestore {
     function isAdmin() {
       return isVerifiedUser() && (
         exists(/databases/$(database)/documents/admins/$(request.auth.uid)) ||
-        request.auth.token.email == 'adarshshaw336@gmail.com' ||
-        request.auth.token.email == 'deblina.mondal.25@aot.edu.in'
+        request.auth.token.email == 'adarshshaw337@gmail.com' ||
+        request.auth.token.email == 'deblina.mondal.25@aot.edu.in' ||
+        request.auth.token.email == 'iabhijit.swain@gmail.com' ||
+        request.auth.token.email == 'adarshshaw336@gmail.com'
       );
     }
 
@@ -62,7 +64,7 @@ service cloud.firestore {
         && data.description is string && data.description.size() >= 2 && data.description.size() <= 800
         && data.fabric is string && data.fabric.size() >= 2 && data.fabric.size() <= 160
         && data.artisanNote is string && data.artisanNote.size() >= 2 && data.artisanNote.size() <= 300
-        && data.imageUrl is string && data.imageUrl.size() >= 5 && data.imageUrl.size() <= 500
+        && data.imageUrl is string && data.imageUrl.size() >= 5 && data.imageUrl.size() <= 300000
         && data.sizes is list && data.sizes.size() >= 1 && data.sizes.size() <= 10 && data.sizes[0] is string
         && (!('tag' in data) || (data.tag is string && data.tag.size() <= 40))
         && data.active is bool
@@ -94,10 +96,10 @@ service cloud.firestore {
         && data.title is string && data.title.size() >= 2 && data.title.size() <= 120
         && data.collection is string && data.collection.size() >= 2 && data.collection.size() <= 60
         && data.price is number && data.price > 0 && data.price <= 500000
-        && data.size is string && data.size.size() >= 1 && data.size.size() <= 20
+        && data.size is string && data.size.size() >= 1 && data.size.size() <= 40
         && (!('customNotes' in data) || (data.customNotes is string && data.customNotes.size() <= 250))
         && data.quantity is int && data.quantity >= 1 && data.quantity <= 20
-        && data.imageUrl is string && data.imageUrl.size() >= 5 && data.imageUrl.size() <= 500
+        && data.imageUrl is string && data.imageUrl.size() >= 5 && data.imageUrl.size() <= 300000
         && data.updatedAt == request.time;
     }
 
@@ -107,7 +109,7 @@ service cloud.firestore {
         && isValidId(data.productId)
         && data.title is string && data.title.size() >= 2 && data.title.size() <= 120
         && data.price is number && data.price > 0 && data.price <= 500000
-        && data.imageUrl is string && data.imageUrl.size() >= 5 && data.imageUrl.size() <= 500
+        && data.imageUrl is string && data.imageUrl.size() >= 5 && data.imageUrl.size() <= 300000
         && data.addedAt == request.time;
     }
 
@@ -147,7 +149,7 @@ service cloud.firestore {
         && isValidId(data.userId)
         && isValidId(data.productId)
         && data.title is string && data.title.size() >= 2 && data.title.size() <= 120
-        && data.size is string && data.size.size() >= 1 && data.size.size() <= 20
+        && data.size is string && data.size.size() >= 1 && data.size.size() <= 40
         && (!('customNotes' in data) || (data.customNotes is string && data.customNotes.size() <= 250))
         && data.quantity is int && data.quantity >= 1 && data.quantity <= 20
         && data.price is number && data.price > 0 && data.price <= 500000;
@@ -160,7 +162,7 @@ service cloud.firestore {
         && isValidId(data.productId)
         && isValidId(data.userId)
         && data.authorName is string && data.authorName.size() >= 2 && data.authorName.size() <= 80
-        && data.sizePurchased is string && data.sizePurchased.size() >= 1 && data.sizePurchased.size() <= 20
+        && data.sizePurchased is string && data.sizePurchased.size() >= 1 && data.sizePurchased.size() <= 40
         && data.rating is int && data.rating >= 1 && data.rating <= 5
         && data.comment is string && data.comment.size() >= 4 && data.comment.size() <= 500
         && data.published is bool

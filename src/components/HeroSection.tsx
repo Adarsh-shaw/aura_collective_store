@@ -57,7 +57,7 @@ export function HeroSection() {
                 onClick={exploreCraft}
                 className="px-5 py-3 rounded-md border border-stone-300 dark:border-stone-700 text-sm font-medium text-[#171614] dark:text-[#F2EFE9] hover:border-stone-500 dark:hover:border-stone-500 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
               >
-                Student Discount & Craft
+                Atelier Craft
               </button>
             </div>
           </div>
@@ -81,10 +81,10 @@ export function HeroSection() {
             </div>
             <div>
               <p className="font-mono-tabular text-lg font-medium text-[#171614] dark:text-[#F2EFE9]">
-                15% Off
+                ₹20 Off
               </p>
               <p className="text-xs text-stone-500 dark:text-stone-400 mt-0.5">
-                Student Program
+                Online Payment
               </p>
             </div>
           </div>
