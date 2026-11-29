@@ -32,6 +32,7 @@ import {
   handleFirestoreError,
   OperationType,
 } from '../lib/firebase';
+import { isGoogleDriveFolderUrl, normalizeProductImageUrl } from '../lib/imageUrl';
 import {
   BLUEPRINT_LIMITS,
   type CartItem,
@@ -739,7 +740,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     const cleanDesc = product.description.trim().slice(0, 800);
     const cleanFabric = product.fabric.trim().slice(0, 160);
     const cleanArtisan = product.artisanNote.trim().slice(0, 300);
-    const cleanImg = product.imageUrl.trim();
+    const cleanImg = normalizeProductImageUrl(product.imageUrl);
     const cleanTag = product.tag?.trim().slice(0, 40);
     const cleanPrice = Number(product.price);
     const cleanOriginalPrice = product.originalPrice ? Number(product.originalPrice) : undefined;
@@ -759,9 +760,12 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     if (cleanDesc.length < 2) throw new Error('Please enter a handbag description.');
     if (cleanFabric.length < 2) throw new Error('Please specify the material or leather.');
     if (cleanArtisan.length < 2) throw new Error('Please enter a hardware & craft note.');
-    if (cleanImg.length < 5) throw new Error('Please select, upload, or paste a valid product image.');
+    if (isGoogleDriveFolderUrl(product.imageUrl)) {
+      throw new Error('You pasted a Google Drive folder link. Open the specific image file in Google Drive, share it with "Anyone with the link", and paste the file link.');
+    }
+    if (cleanImg.length < 5) throw new Error('Please select, upload, or paste a valid product image or Google Drive image link.');
     if (cleanImg.length > BLUEPRINT_LIMITS.IMAGE_URL_MAX) {
-      throw new Error('Product image is too large to store. Please upload a smaller photo or paste an image URL.');
+      throw new Error('Product image is too large to store. Please upload a smaller photo or paste a Google Drive / image URL.');
     }
     if (cleanSizes.length === 0) throw new Error('Select at least one edition or strap option.');
 
@@ -859,7 +863,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
             size: cleanSize,
             ...(cleanNotes ? { customNotes: cleanNotes } : {}),
             quantity: 1,
-            imageUrl: product.imageUrl.slice(0, BLUEPRINT_LIMITS.IMAGE_URL_MAX),
+            imageUrl: normalizeProductImageUrl(product.imageUrl).slice(0, BLUEPRINT_LIMITS.IMAGE_URL_MAX),
             updatedAt: serverTimestamp(),
           });
         }
@@ -951,7 +955,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
             productId: product.id,
             title: product.title.slice(0, BLUEPRINT_LIMITS.TITLE_MAX),
             price: product.price,
-            imageUrl: product.imageUrl.slice(0, BLUEPRINT_LIMITS.IMAGE_URL_MAX),
+            imageUrl: normalizeProductImageUrl(product.imageUrl).slice(0, BLUEPRINT_LIMITS.IMAGE_URL_MAX),
             addedAt: serverTimestamp(),
           });
           showToast(`Saved ${product.title} to your wishlist.`);

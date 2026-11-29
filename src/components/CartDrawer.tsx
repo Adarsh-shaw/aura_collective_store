@@ -18,6 +18,7 @@ import QRCode from 'qrcode';
 import { useStore } from '../context/StoreContext';
 import { STORE_NAME, STORE_PAYMENT_PHONE, STORE_UPI_ID } from '../data/catalog';
 import { BLUEPRINT_LIMITS, type Order } from '../types/store';
+import { SafeImage } from './SafeImage';
 
 type CheckoutPaymentMethod = 'UPI' | 'COD';
 
@@ -331,12 +332,13 @@ export function CartDrawer() {
                   <ul className="divide-y divide-stone-200 dark:divide-stone-800">
                     {cart.map((item) => (
                       <li key={item.cartItemId} className="py-4 flex gap-4">
-                        <img
-                          src={item.imageUrl}
-                          alt={item.title}
-                          referrerPolicy="no-referrer"
-                          className="w-20 h-20 object-cover rounded-md bg-stone-100 dark:bg-stone-900 shrink-0"
-                        />
+                        <div className="w-20 h-20 rounded-md overflow-hidden bg-stone-100 dark:bg-stone-900 shrink-0">
+                          <SafeImage
+                            src={item.imageUrl}
+                            alt={item.title}
+                            className="w-full h-full object-cover"
+                          />
+                        </div>
                         <div className="flex-1 min-w-0">
                           <div className="flex items-start justify-between gap-2">
                             <h3 className="text-sm font-semibold text-[#171614] dark:text-[#F2EFE9] truncate">

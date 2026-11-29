@@ -33,6 +33,11 @@ import {
 } from '../data/catalog';
 import { uploadProductImageFile } from '../lib/firebase';
 import {
+  isGoogleDriveFolderUrl,
+  isGoogleDriveImageUrl,
+  normalizeProductImageUrl,
+} from '../lib/imageUrl';
+import {
   BLUEPRINT_LIMITS,
   type CategoryName,
   type CollectionName,
@@ -976,10 +981,10 @@ export function AdminPage() {
                   </div>
                 </div>
 
-                {/* Upload New Photo + Studio Lookbook Presets + Custom URL */}
+                {/* Upload New Photo + Google Drive Link + Studio Lookbook Presets */}
                 <div className="space-y-3">
                   <label className="block text-xs font-medium text-stone-600 dark:text-stone-300">
-                    Handbag Image (Upload New Photo, Pick Preset, or Paste Image URL) *
+                    Handbag Image (Google Drive Link, Device Photo Upload, or Studio Preset) *
                   </label>
 
                   <div className="flex flex-wrap items-center gap-3">
@@ -1004,6 +1009,11 @@ export function AdminPage() {
                     {form.imageUrl.startsWith('data:image/') && (
                       <span className="text-[11px] font-medium text-emerald-700 dark:text-emerald-400">
                         Uploaded photo attached ({Math.round(form.imageUrl.length / 1024)} KB)
+                      </span>
+                    )}
+                    {isGoogleDriveImageUrl(form.imageUrl) && (
+                      <span className="text-[11px] font-medium text-emerald-700 dark:text-emerald-400">
+                        Google Drive image link linked (preview updates live)
                       </span>
                     )}
                   </div>
@@ -1048,12 +1058,34 @@ export function AdminPage() {
                     maxLength={BLUEPRINT_LIMITS.IMAGE_URL_MAX}
                     value={form.imageUrl}
                     onChange={(e) => {
-                      setUploadedImageNote(null);
-                      setForm((f) => ({ ...f, imageUrl: e.target.value }));
+                      const raw = e.target.value;
+                      if (isGoogleDriveFolderUrl(raw)) {
+                        setUploadedImageNote(null);
+                        setFormError(
+                          'That is a Google Drive folder link. Open the individual image file in Drive -> Share -> Anyone with the link -> Copy link.'
+                        );
+                        setForm((f) => ({ ...f, imageUrl: raw }));
+                        return;
+                      }
+                      const normalized = normalizeProductImageUrl(raw);
+                      setFormError(null);
+                      if (isGoogleDriveImageUrl(raw) && normalized !== raw.trim()) {
+                        setUploadedImageNote(
+                          'Google Drive share link converted automatically for storefront display. Ensure Drive access is set to "Anyone with the link (Viewer)".'
+                        );
+                      } else {
+                        setUploadedImageNote(null);
+                      }
+                      setForm((f) => ({ ...f, imageUrl: normalized }));
                     }}
-                    placeholder="https://... or upload a new photo above"
+                    placeholder="Paste Google Drive link (https://drive.google.com/file/d/.../view) or image URL"
                     className="w-full px-3 py-2 text-xs font-mono-tabular rounded-md border border-stone-200 dark:border-stone-700 bg-[#FAF9F6] dark:bg-[#121211]"
                   />
+                  <p className="text-[11px] text-stone-500 dark:text-stone-400">
+                    Tip for Google Drive images: right-click the photo in Google Drive &rarr; Share &rarr; set General access to{' '}
+                    <span className="font-medium text-[#171614] dark:text-[#F2EFE9]">Anyone with the link (Viewer)</span>{' '}
+                    and paste the link above.
+                  </p>
                 </div>
 
                 <div className="flex items-center justify-between pt-2">
@@ -1511,11 +1543,13 @@ export function AdminPage() {
                                   >
                                     <div className="flex items-center gap-3 min-w-0">
                                       {matchedProduct && (
-                                        <img
-                                          src={matchedProduct.imageUrl}
-                                          alt={item.title}
-                                          className="w-11 h-9 object-cover rounded bg-stone-100 dark:bg-stone-800 shrink-0"
-                                        />
+                                        <div className="w-11 h-9 rounded overflow-hidden bg-stone-100 dark:bg-stone-800 shrink-0">
+                                          <SafeImage
+                                            src={matchedProduct.imageUrl}
+                                            alt={item.title}
+                                            className="w-full h-full object-cover"
+                                          />
+                                        </div>
                                       )}
                                       <div className="min-w-0">
                                         <p className="font-semibold text-[#171614] dark:text-[#F2EFE9]">

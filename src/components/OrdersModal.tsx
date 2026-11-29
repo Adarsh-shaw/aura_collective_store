@@ -3,6 +3,7 @@ import { Heart, LogOut, Mail, Package, RefreshCw, X } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
 import { useStore } from '../context/StoreContext';
 import { STORE_CONTACT_EMAIL } from '../data/catalog';
+import { SafeImage } from './SafeImage';
 
 export function OrdersModal() {
   const {
@@ -259,12 +260,13 @@ export function OrdersModal() {
                       }}
                       className="flex items-center gap-3 p-3 rounded-lg bg-white dark:bg-[#1C1B19] border border-stone-200 dark:border-stone-800 text-left hover:border-stone-400 transition-colors cursor-pointer"
                     >
-                      <img
-                        src={w.imageUrl}
-                        alt={w.title}
-                        referrerPolicy="no-referrer"
-                        className="w-16 h-16 object-cover rounded-md shrink-0"
-                      />
+                      <div className="w-16 h-16 rounded-md overflow-hidden bg-stone-100 dark:bg-stone-900 shrink-0">
+                        <SafeImage
+                          src={w.imageUrl}
+                          alt={w.title}
+                          className="w-full h-full object-cover"
+                        />
+                      </div>
                       <div className="min-w-0">
                         <p className="text-sm font-semibold text-[#171614] dark:text-[#F2EFE9] truncate">
                           {w.title}

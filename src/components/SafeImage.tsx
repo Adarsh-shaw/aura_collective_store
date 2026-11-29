@@ -1,5 +1,6 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Sparkles } from 'lucide-react';
+import { getImageCandidateUrls } from '../lib/imageUrl';
 
 interface SafeImageProps {
   src: string;
@@ -14,13 +15,16 @@ export function SafeImage({
   className = 'w-full h-full object-cover',
   loading = 'eager',
 }: SafeImageProps) {
-  const [failed, setFailed] = useState(false);
+  const candidates = useMemo(() => getImageCandidateUrls(src), [src]);
+  const [attemptIndex, setAttemptIndex] = useState(0);
 
   useEffect(() => {
-    setFailed(false);
+    setAttemptIndex(0);
   }, [src]);
 
-  if (failed || !src) {
+  const activeSrc = candidates[attemptIndex];
+
+  if (!activeSrc) {
     return (
       <div
         role="img"
@@ -37,11 +41,11 @@ export function SafeImage({
 
   return (
     <img
-      src={src}
+      src={activeSrc}
       alt={alt}
       loading={loading}
       referrerPolicy="no-referrer"
-      onError={() => setFailed(true)}
+      onError={() => setAttemptIndex((prev) => prev + 1)}
       className={className}
     />
   );
