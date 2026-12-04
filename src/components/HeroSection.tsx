@@ -115,7 +115,7 @@ export function HeroSection() {
             <button
               type="button"
               onClick={() => {
-                setSelectedCollection('Atelier');
+                setSelectedCollection('Canvas Edit');
                 document.getElementById('collections')?.scrollIntoView({ behavior: 'smooth' });
               }}
               className="px-4 py-2 rounded-md bg-white/95 text-[#171614] text-xs font-semibold hover:bg-white transition-colors whitespace-nowrap shrink-0 cursor-pointer"
