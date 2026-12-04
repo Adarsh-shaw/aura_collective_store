@@ -15,6 +15,7 @@ import {
   Phone,
   Plus,
   PlusCircle,
+  RefreshCw,
   Search,
   ShieldAlert,
   ShieldCheck,
@@ -149,6 +150,7 @@ export function AdminPage() {
     setIsAdminView,
     allProducts,
     firestoreProductIds,
+    syncCatalogToFirestore,
     upsertProduct,
     updateProductStock,
     toggleProductActive,
@@ -156,6 +158,7 @@ export function AdminPage() {
     orders,
     updateOrderStatusAsAdmin,
     fetchOrderItems,
+    showToast,
   } = useStore();
 
   const [activeTab, setActiveTab] = useState<AdminTab>('upload');
@@ -171,6 +174,11 @@ export function AdminPage() {
 
   const [invSearch, setInvSearch] = useState('');
   const [invCategory, setInvCategory] = useState<CategoryName | 'All'>('All');
+  const [busyProductIds, setBusyProductIds] = useState<Record<string, boolean>>({});
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [stockDrafts, setStockDrafts] = useState<Record<string, string>>({});
+  const [inventoryError, setInventoryError] = useState<string | null>(null);
+  const [syncingCatalog, setSyncingCatalog] = useState(false);
 
   const [orderSearch, setOrderSearch] = useState('');
   const [orderStatusFilter, setOrderStatusFilter] = useState<OrderStatus | 'All'>('All');
@@ -428,6 +436,106 @@ export function AdminPage() {
       setFormError(formatSaveError(err));
     } finally {
       setSaving(false);
+    }
+  };
+
+  const setProductBusy = (productId: string, busy: boolean) => {
+    setBusyProductIds((prev) => ({ ...prev, [productId]: busy }));
+  };
+
+  const handleAdjustStock = async (product: Product, nextStock: number) => {
+    if (busyProductIds[product.id]) return;
+    const clamped = Math.min(10000, Math.max(0, Math.round(nextStock)));
+    setInventoryError(null);
+    setProductBusy(product.id, true);
+    try {
+      await updateProductStock(product.id, clamped);
+      setStockDrafts((prev) => {
+        const copy = { ...prev };
+        delete copy[product.id];
+        return copy;
+      });
+    } catch (err) {
+      const msg = formatSaveError(err);
+      setInventoryError(msg);
+      showToast(msg);
+    } finally {
+      setProductBusy(product.id, false);
+    }
+  };
+
+  const handleCommitStockDraft = async (product: Product) => {
+    const draft = stockDrafts[product.id];
+    if (draft === undefined) return;
+    const parsed = Number(draft.trim());
+    if (!Number.isFinite(parsed) || parsed < 0) {
+      setStockDrafts((prev) => {
+        const copy = { ...prev };
+        delete copy[product.id];
+        return copy;
+      });
+      return;
+    }
+    const clamped = Math.min(10000, Math.max(0, Math.round(parsed)));
+    if (clamped === product.stock) {
+      setStockDrafts((prev) => {
+        const copy = { ...prev };
+        delete copy[product.id];
+        return copy;
+      });
+      return;
+    }
+    await handleAdjustStock(product, clamped);
+  };
+
+  const handleToggleVisibility = async (product: Product) => {
+    if (busyProductIds[product.id]) return;
+    setInventoryError(null);
+    setProductBusy(product.id, true);
+    try {
+      await toggleProductActive(product.id, !product.active);
+    } catch (err) {
+      const msg = formatSaveError(err);
+      setInventoryError(msg);
+      showToast(msg);
+    } finally {
+      setProductBusy(product.id, false);
+    }
+  };
+
+  const handleConfirmDelete = async (product: Product) => {
+    if (busyProductIds[product.id]) return;
+    setInventoryError(null);
+    setProductBusy(product.id, true);
+    try {
+      await deleteProduct(product.id);
+      setConfirmDeleteId(null);
+      if (editingId === product.id) {
+        setEditingId(null);
+        setIdTouched(false);
+        setForm(EMPTY_FORM);
+      }
+    } catch (err) {
+      const msg = formatSaveError(err);
+      setInventoryError(msg);
+      showToast(msg);
+    } finally {
+      setProductBusy(product.id, false);
+    }
+  };
+
+  const handleSyncCatalog = async () => {
+    if (syncingCatalog) return;
+    setInventoryError(null);
+    setSyncingCatalog(true);
+    try {
+      await syncCatalogToFirestore();
+    } catch (err) {
+      const msg = formatSaveError(err);
+      setInventoryError(msg);
+      showToast(msg);
+    } finally {
+      setSyncingCatalog(false);
     }
   };
 
@@ -1209,13 +1317,38 @@ export function AdminPage() {
                   ))}
                   <button
                     type="button"
+                    disabled={syncingCatalog}
+                    onClick={() => void handleSyncCatalog()}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md border border-stone-300 dark:border-stone-700 text-stone-700 dark:text-stone-200 hover:bg-stone-100 dark:hover:bg-stone-800 disabled:opacity-50 cursor-pointer"
+                  >
+                    <RefreshCw className={`w-3.5 h-3.5 ${syncingCatalog ? 'animate-spin' : ''}`} />
+                    <span>{syncingCatalog ? 'Syncing...' : `Sync Catalog (${stats.syncedCount}/${stats.total})`}</span>
+                  </button>
+                  <button
+                    type="button"
                     onClick={handleResetForm}
-                    className="ml-2 px-3.5 py-1.5 text-xs font-semibold rounded-md bg-[#171614] dark:bg-[#F2EFE9] text-white dark:text-[#171614] cursor-pointer"
+                    className="px-3.5 py-1.5 text-xs font-semibold rounded-md bg-[#171614] dark:bg-[#F2EFE9] text-white dark:text-[#171614] cursor-pointer"
                   >
                     + Upload New
                   </button>
                 </div>
               </div>
+
+              {inventoryError && (
+                <div
+                  role="alert"
+                  className="p-4 rounded-lg border border-red-300/80 dark:border-red-800/70 bg-red-50/70 dark:bg-red-950/30 text-xs text-red-800 dark:text-red-300 flex items-center justify-between gap-3"
+                >
+                  <span>{inventoryError}</span>
+                  <button
+                    type="button"
+                    onClick={() => setInventoryError(null)}
+                    className="underline font-medium shrink-0 cursor-pointer"
+                  >
+                    Dismiss
+                  </button>
+                </div>
+              )}
 
               <div className="rounded-lg border border-stone-200 dark:border-stone-800 bg-white dark:bg-[#1C1B19] overflow-x-auto">
                 <table className="w-full text-left border-collapse text-sm">
@@ -1230,104 +1363,169 @@ export function AdminPage() {
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-stone-100 dark:divide-stone-800">
-                    {filteredInventory.map((p) => (
-                      <tr
-                        key={p.id}
-                        className="hover:bg-stone-50/70 dark:hover:bg-stone-800/30 transition-colors"
-                      >
-                        <td className="py-3 px-4">
-                          <div className="flex items-center gap-3 min-w-[200px]">
-                            <div className="w-12 h-9 rounded overflow-hidden bg-stone-100 dark:bg-stone-800 shrink-0">
-                              <SafeImage
-                                src={p.imageUrl}
-                                alt={p.title}
-                                className="w-full h-full object-cover"
-                              />
-                            </div>
-                            <div className="min-w-0">
-                              <p className="font-medium text-[#171614] dark:text-[#F2EFE9] truncate">
-                                {p.title}
-                              </p>
-                              <p className="font-mono-tabular text-xs text-stone-500 truncate">
-                                {p.id}
-                              </p>
-                            </div>
-                          </div>
-                        </td>
-                        <td className="py-3 px-4 text-xs text-stone-600 dark:text-stone-300 whitespace-nowrap">
-                          {p.collection} · {p.category}
-                        </td>
-                        <td className="py-3 px-4 text-right font-mono-tabular whitespace-nowrap">
-                          ₹{p.price.toLocaleString('en-IN')}
-                        </td>
-                        <td className="py-3 px-4">
-                          <div className="flex items-center justify-center gap-1.5">
-                            <button
-                              type="button"
-                              onClick={() => void updateProductStock(p.id, p.stock - 1)}
-                              aria-label={`Decrease stock for ${p.title}`}
-                              className="p-1 rounded border border-stone-200 dark:border-stone-700 hover:bg-stone-100 dark:hover:bg-stone-800 cursor-pointer"
-                            >
-                              <Minus className="w-3 h-3" />
-                            </button>
-                            <span className="font-mono-tabular text-xs w-8 text-center">
-                              {p.stock}
-                            </span>
-                            <button
-                              type="button"
-                              onClick={() => void updateProductStock(p.id, p.stock + 1)}
-                              aria-label={`Increase stock for ${p.title}`}
-                              className="p-1 rounded border border-stone-200 dark:border-stone-700 hover:bg-stone-100 dark:hover:bg-stone-800 cursor-pointer"
-                            >
-                              <Plus className="w-3 h-3" />
-                            </button>
-                          </div>
-                        </td>
-                        <td className="py-3 px-4 text-center">
-                          <button
-                            type="button"
-                            onClick={() => void toggleProductActive(p.id, !p.active)}
-                            className={`inline-flex items-center gap-1 text-xs font-medium cursor-pointer ${
-                              p.active
-                                ? 'text-emerald-700 dark:text-emerald-400'
-                                : 'text-stone-400'
-                            }`}
-                          >
-                            {p.active ? (
-                              <>
-                                <Eye className="w-3.5 h-3.5" />
-                                <span>Live</span>
-                              </>
-                            ) : (
-                              <>
-                                <EyeOff className="w-3.5 h-3.5" />
-                                <span>Hidden</span>
-                              </>
-                            )}
-                          </button>
-                        </td>
-                        <td className="py-3 px-4 text-right whitespace-nowrap">
-                          <div className="inline-flex items-center gap-1.5">
-                            <button
-                              type="button"
-                              onClick={() => handleStartEdit(p)}
-                              aria-label={`Edit ${p.title}`}
-                              className="p-1.5 rounded border border-stone-200 dark:border-stone-700 text-stone-600 dark:text-stone-300 hover:text-[#171614] dark:hover:text-white cursor-pointer"
-                            >
-                              <Pencil className="w-3.5 h-3.5" />
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => void deleteProduct(p.id)}
-                              aria-label={`Delete or archive ${p.title}`}
-                              className="p-1.5 rounded border border-stone-200 dark:border-stone-700 text-stone-500 hover:text-red-600 dark:hover:text-red-400 cursor-pointer"
-                            >
-                              <Trash2 className="w-3.5 h-3.5" />
-                            </button>
-                          </div>
+                    {filteredInventory.length === 0 ? (
+                      <tr>
+                        <td
+                          colSpan={6}
+                          className="py-10 px-4 text-center text-sm text-stone-500 dark:text-stone-400"
+                        >
+                          No inventory items match your filter.
                         </td>
                       </tr>
-                    ))}
+                    ) : (
+                      filteredInventory.map((p) => {
+                        const isBusy = Boolean(busyProductIds[p.id]);
+                        const isConfirmingDelete = confirmDeleteId === p.id;
+                        const isSynced = firestoreProductIds.includes(p.id);
+                        const draftVal = stockDrafts[p.id] ?? String(p.stock);
+
+                        return (
+                          <tr
+                            key={p.id}
+                            className={`hover:bg-stone-50/70 dark:hover:bg-stone-800/30 transition-colors ${
+                              isBusy ? 'opacity-60' : ''
+                            }`}
+                          >
+                            <td className="py-3 px-4">
+                              <div className="flex items-center gap-3 min-w-[200px]">
+                                <div className="w-12 h-9 rounded overflow-hidden bg-stone-100 dark:bg-stone-800 shrink-0">
+                                  <SafeImage
+                                    src={p.imageUrl}
+                                    alt={p.title}
+                                    className="w-full h-full object-cover"
+                                  />
+                                </div>
+                                <div className="min-w-0">
+                                  <p className="font-medium text-[#171614] dark:text-[#F2EFE9] truncate">
+                                    {p.title}
+                                  </p>
+                                  <p className="font-mono-tabular text-xs text-stone-500 truncate">
+                                    {p.id}
+                                    {isSynced ? ' · Synced' : ' · Local'}
+                                  </p>
+                                </div>
+                              </div>
+                            </td>
+                            <td className="py-3 px-4 text-xs text-stone-600 dark:text-stone-300 whitespace-nowrap">
+                              {p.collection} · {p.category}
+                            </td>
+                            <td className="py-3 px-4 text-right font-mono-tabular whitespace-nowrap">
+                              ₹{p.price.toLocaleString('en-IN')}
+                            </td>
+                            <td className="py-3 px-4">
+                              <div className="flex items-center justify-center gap-1.5">
+                                <button
+                                  type="button"
+                                  disabled={isBusy || p.stock <= 0}
+                                  onClick={() => void handleAdjustStock(p, p.stock - 1)}
+                                  aria-label={`Decrease stock for ${p.title}`}
+                                  className="p-1 rounded border border-stone-200 dark:border-stone-700 hover:bg-stone-100 dark:hover:bg-stone-800 disabled:opacity-40 cursor-pointer"
+                                >
+                                  <Minus className="w-3 h-3" />
+                                </button>
+                                <input
+                                  type="number"
+                                  min={0}
+                                  max={10000}
+                                  disabled={isBusy}
+                                  aria-label={`Stock quantity for ${p.title}`}
+                                  value={draftVal}
+                                  onChange={(e) =>
+                                    setStockDrafts((prev) => ({
+                                      ...prev,
+                                      [p.id]: e.target.value,
+                                    }))
+                                  }
+                                  onBlur={() => void handleCommitStockDraft(p)}
+                                  onKeyDown={(e) => {
+                                    if (e.key === 'Enter') {
+                                      e.currentTarget.blur();
+                                    }
+                                  }}
+                                  className="font-mono-tabular text-xs w-12 text-center py-1 rounded border border-stone-200 dark:border-stone-700 bg-[#FAF9F6] dark:bg-[#121211]"
+                                />
+                                <button
+                                  type="button"
+                                  disabled={isBusy || p.stock >= 10000}
+                                  onClick={() => void handleAdjustStock(p, p.stock + 1)}
+                                  aria-label={`Increase stock for ${p.title}`}
+                                  className="p-1 rounded border border-stone-200 dark:border-stone-700 hover:bg-stone-100 dark:hover:bg-stone-800 disabled:opacity-40 cursor-pointer"
+                                >
+                                  <Plus className="w-3 h-3" />
+                                </button>
+                              </div>
+                            </td>
+                            <td className="py-3 px-4 text-center">
+                              <button
+                                type="button"
+                                disabled={isBusy}
+                                onClick={() => void handleToggleVisibility(p)}
+                                className={`inline-flex items-center gap-1 text-xs font-medium disabled:opacity-50 cursor-pointer ${
+                                  p.active
+                                    ? 'text-emerald-700 dark:text-emerald-400'
+                                    : 'text-stone-400'
+                                }`}
+                              >
+                                {p.active ? (
+                                  <>
+                                    <Eye className="w-3.5 h-3.5" />
+                                    <span>Live</span>
+                                  </>
+                                ) : (
+                                  <>
+                                    <EyeOff className="w-3.5 h-3.5" />
+                                    <span>Hidden</span>
+                                  </>
+                                )}
+                              </button>
+                            </td>
+                            <td className="py-3 px-4 text-right whitespace-nowrap">
+                              {isConfirmingDelete ? (
+                                <div className="inline-flex items-center gap-1.5">
+                                  <button
+                                    type="button"
+                                    disabled={isBusy}
+                                    onClick={() => void handleConfirmDelete(p)}
+                                    className="px-2.5 py-1 rounded bg-red-600 hover:bg-red-700 text-white text-xs font-semibold disabled:opacity-50 cursor-pointer"
+                                  >
+                                    {isBusy ? 'Deleting...' : 'Confirm'}
+                                  </button>
+                                  <button
+                                    type="button"
+                                    disabled={isBusy}
+                                    onClick={() => setConfirmDeleteId(null)}
+                                    className="px-2 py-1 rounded border border-stone-300 dark:border-stone-700 text-xs cursor-pointer"
+                                  >
+                                    Cancel
+                                  </button>
+                                </div>
+                              ) : (
+                                <div className="inline-flex items-center gap-1.5">
+                                  <button
+                                    type="button"
+                                    disabled={isBusy}
+                                    onClick={() => handleStartEdit(p)}
+                                    aria-label={`Edit ${p.title}`}
+                                    className="p-1.5 rounded border border-stone-200 dark:border-stone-700 text-stone-600 dark:text-stone-300 hover:text-[#171614] dark:hover:text-white disabled:opacity-40 cursor-pointer"
+                                  >
+                                    <Pencil className="w-3.5 h-3.5" />
+                                  </button>
+                                  <button
+                                    type="button"
+                                    disabled={isBusy}
+                                    onClick={() => setConfirmDeleteId(p.id)}
+                                    aria-label={`Delete ${p.title}`}
+                                    className="p-1.5 rounded border border-stone-200 dark:border-stone-700 text-stone-500 hover:text-red-600 dark:hover:text-red-400 disabled:opacity-40 cursor-pointer"
+                                  >
+                                    <Trash2 className="w-3.5 h-3.5" />
+                                  </button>
+                                </div>
+                              )}
+                            </td>
+                          </tr>
+                        );
+                      })
+                    )}
                   </tbody>
                 </table>
               </div>

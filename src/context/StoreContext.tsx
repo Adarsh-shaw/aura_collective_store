@@ -142,6 +142,7 @@ const StoreContext = createContext<StoreContextValue | undefined>(undefined);
 const GUEST_CART_KEY = 'aura_collective_guest_cart_v1';
 const GUEST_WISHLIST_KEY = 'aura_collective_guest_wishlist_v1';
 const THEME_KEY = 'aura_collective_theme';
+const DELETED_PRODUCTS_KEY = 'aura_collective_deleted_products_v1';
 
 function sanitizeIdPart(raw: string): string {
   return raw.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 64) || 'item';
@@ -176,6 +177,14 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   const [usersFetchError, setUsersFetchError] = useState<string | null>(null);
 
   const [firestoreProducts, setFirestoreProducts] = useState<Record<string, Product>>({});
+  const [deletedProductIds, setDeletedProductIds] = useState<string[]>(() => {
+    try {
+      const saved = localStorage.getItem(DELETED_PRODUCTS_KEY);
+      return saved ? (JSON.parse(saved) as string[]) : [];
+    } catch {
+      return [];
+    }
+  });
   const [selectedCollection, setSelectedCollection] = useState<CollectionName | 'All'>('All');
   const [selectedCategory, setSelectedCategory] = useState<CategoryName | 'All'>('All');
   const [searchQuery, setSearchQuery] = useState('');
@@ -276,14 +285,29 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         hasAdminRegistryDoc)
   );
 
+  // Persist deleted built-in product IDs locally
+  useEffect(() => {
+    try {
+      localStorage.setItem(DELETED_PRODUCTS_KEY, JSON.stringify(deletedProductIds));
+    } catch {
+      // ignore storage quota errors
+    }
+  }, [deletedProductIds]);
+
   // Merge local instant catalog with real-time Firestore updates
   const allProducts = useMemo(() => {
+    const deletedSet = new Set(deletedProductIds);
     const map = new Map<string, Product>();
     for (const p of INITIAL_CATALOG) {
-      map.set(p.id, p);
+      if (!deletedSet.has(p.id)) {
+        map.set(p.id, p);
+      }
     }
     for (const [id, fp] of Object.entries(firestoreProducts)) {
-      const localMatch = map.get(id);
+      if (deletedSet.has(id) && !fp.active) {
+        continue;
+      }
+      const localMatch = INITIAL_CATALOG.find((p) => p.id === id);
       map.set(id, {
         ...fp,
         galleryImages: fp.galleryImages ?? localMatch?.galleryImages,
@@ -291,7 +315,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       });
     }
     return Array.from(map.values());
-  }, [firestoreProducts]);
+  }, [firestoreProducts, deletedProductIds]);
 
   const products = useMemo(
     () => allProducts.filter((p) => p.active),
@@ -707,7 +731,9 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   };
 
   const syncCatalogToFirestore = async () => {
-    if (!isAdmin) return;
+    if (!isAdmin) {
+      throw new Error('Only the studio owner can sync catalog inventory.');
+    }
     try {
       const batch = writeBatch(db);
       for (const item of INITIAL_CATALOG) {
@@ -730,13 +756,14 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         });
       }
       await batch.commit();
+      setDeletedProductIds([]);
       showToast('Catalog inventory synchronized to Firestore.');
     } catch (err) {
       handleFirestoreError(err, OperationType.WRITE, 'products');
     }
   };
 
-  const upsertProduct = async (product: Product) => {
+  const upsertProduct = async (product: Product, options?: { toastText?: string }) => {
     if (!isAdmin) {
       throw new Error('Only the studio owner can upload or edit products.');
     }
@@ -795,44 +822,83 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         active: Boolean(product.active),
         updatedAt: serverTimestamp(),
       });
-      showToast(`Saved "${cleanTitle}" to Firestore catalog.`);
+      setDeletedProductIds((prev) => prev.filter((id) => id !== cleanId));
+      showToast(options?.toastText ?? `Saved "${cleanTitle}" to Firestore catalog.`);
     } catch (err) {
       handleFirestoreError(err, OperationType.WRITE, path);
     }
   };
 
   const updateProductStock = async (productId: string, stock: number) => {
-    if (!isAdmin) return;
+    if (!isAdmin) {
+      throw new Error('Only the studio owner can update stock.');
+    }
     const existing = allProducts.find((p) => p.id === productId);
-    if (!existing) return;
-    await upsertProduct({
-      ...existing,
-      stock: Math.min(10000, Math.max(0, Math.round(stock))),
-    });
+    if (!existing) {
+      throw new Error('Product could not be found in inventory.');
+    }
+    const clamped = Math.min(10000, Math.max(0, Math.round(Number.isFinite(stock) ? stock : 0)));
+    await upsertProduct(
+      {
+        ...existing,
+        stock: clamped,
+      },
+      { toastText: `Updated "${existing.title}" stock to ${clamped}.` }
+    );
   };
 
   const toggleProductActive = async (productId: string, active: boolean) => {
-    if (!isAdmin) return;
+    if (!isAdmin) {
+      throw new Error('Only the studio owner can update product visibility.');
+    }
     const existing = allProducts.find((p) => p.id === productId);
-    if (!existing) return;
-    await upsertProduct({
-      ...existing,
-      active,
-    });
+    if (!existing) {
+      throw new Error('Product could not be found in inventory.');
+    }
+    await upsertProduct(
+      {
+        ...existing,
+        active,
+      },
+      {
+        toastText: active
+          ? `"${existing.title}" is now Live on storefront.`
+          : `"${existing.title}" is now Hidden from storefront.`,
+      }
+    );
   };
 
   const deleteProduct = async (productId: string) => {
-    if (!isAdmin) return;
+    if (!isAdmin) {
+      throw new Error('Only the studio owner can delete products.');
+    }
+    const existing = allProducts.find((p) => p.id === productId);
     const isSeeded = INITIAL_CATALOG.some((p) => p.id === productId);
+
     if (isSeeded) {
-      await toggleProductActive(productId, false);
-      showToast('Archived built-in handbag from storefront.');
+      if (existing) {
+        await upsertProduct(
+          {
+            ...existing,
+            active: false,
+          },
+          { toastText: `Removed "${existing.title}" from storefront & inventory.` }
+        );
+      }
+      setDeletedProductIds((prev) => (prev.includes(productId) ? prev : [...prev, productId]));
+      if (activeProduct?.id === productId) {
+        setActiveProduct(null);
+      }
       return;
     }
+
     const path = `products/${productId}`;
     try {
       await deleteDoc(doc(db, 'products', productId));
-      showToast('Product deleted from Firestore.');
+      if (activeProduct?.id === productId) {
+        setActiveProduct(null);
+      }
+      showToast(`Deleted "${existing?.title || productId}" from Firestore.`);
     } catch (err) {
       handleFirestoreError(err, OperationType.DELETE, path);
     }
