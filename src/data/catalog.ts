@@ -84,6 +84,24 @@ export const INITIAL_CATALOG: Product[] = [
     tag: '2 Colors · White & Black',
     active: true,
   },
+  {
+    id: 'stylish-peacock-printed-handbag',
+    title: 'Stylish Printed Handbag for Women & Girls',
+    collection: 'Canvas Edit',
+    category: 'Totes',
+    price: 1599,
+    originalPrice: 1999,
+    stock: 24,
+    description:
+      'Where elegance meets everyday style—this vibrant peacock-inspired printed fabric handbag brings effortless charm and practical organization to every outing. Designed with three spacious compartments to neatly hold your daily essentials, it is lightweight, comfortable, and ideal for college, office, shopping, travel, parties, and thoughtful birthday or wedding gifting. Net Quantity: 1 · Free Size (16 in L × 4 in W × 11 in H) · Dispatch: Within 1 Day.',
+    fabric: 'Printed Premium Fabric · 3 Spacious Compartments',
+    artisanNote:
+      'Peacock-inspired front print with coordinated knotted scarf accent, 3 spacious compartments, Net Quantity: 1, Free Size (16 in L × 4 in W × 11 in H). Dispatched within 1 day.',
+    imageUrl: '/assets/aistudio/image_98db6da4.png',
+    sizes: ['Free Size (16×4×11 in)'],
+    tag: 'Dispatch: 1 Day',
+    active: true,
+  },
 ];
 
 export const INITIAL_REVIEWS: Review[] = [];

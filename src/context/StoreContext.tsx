@@ -310,6 +310,10 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       const localMatch = INITIAL_CATALOG.find((p) => p.id === id);
       map.set(id, {
         ...fp,
+        imageUrl:
+          fp.imageUrl === '/assets/aistudio/image_ac23073b.png' && localMatch
+            ? localMatch.imageUrl
+            : fp.imageUrl,
         galleryImages: fp.galleryImages ?? localMatch?.galleryImages,
         variants: fp.variants ?? localMatch?.variants,
       });
