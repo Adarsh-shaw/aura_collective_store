@@ -161,6 +161,58 @@ export const INITIAL_CATALOG: Product[] = [
     sizes: ['Standard Clutch', 'With Chain Strap', 'Custom Monogram'],
     active: true,
   },
+  {
+    id: 'gorgeous-stylish-giraffe-tote',
+    title: 'Gorgeous Stylish Women Handbags — Giraffe Tote',
+    collection: 'Canvas Edit',
+    category: 'Totes',
+    price: 1499,
+    originalPrice: 1899,
+    stock: 19,
+    description:
+      'Lightweight, spacious, and eco-friendly printed Giraffe Tote Bag crafted for daily essentials. No. of Compartments: 1. Pattern: Printed. Net Quantity (N): 1. Sizes: Free Size (Length Size: 16 in, Width Size: 10 in, Height Size: 16 in). Dispatch: 2 Days.',
+    fabric: 'Eco-Friendly Printed Canvas · 1 Compartment',
+    artisanNote:
+      'Net Quantity (N): 1 · Pattern: Printed · Free Size (16 in L × 10 in W × 16 in H) · Dispatch: 2 Days.',
+    imageUrl: '/assets/aistudio/image_36d08c50.png',
+    sizes: ['Free Size (16×10×16 in)'],
+    tag: 'Dispatch: 2 Days',
+    active: true,
+  },
+  {
+    id: 'everyday-shoulder-tote-bag',
+    title: 'Shoulder Tote Bag — Everyday Essential',
+    collection: 'Canvas Edit',
+    category: 'Totes',
+    price: 1299,
+    originalPrice: 1699,
+    stock: 20,
+    description:
+      'Simple, stylish, and lightweight everyday shoulder tote bag with a spacious interior and outer slip pocket. Eco-friendly and durable—perfect for college, work, and daily use. Choose between White and Black varieties.',
+    fabric: 'Eco-Friendly Durable Canvas · Lightweight Build',
+    artisanNote:
+      'Wide shoulder-friendly strap, front quick-access pocket, and reinforced stitching. Available in White and Black.',
+    imageUrl: '/assets/aistudio/image_841804f0.png',
+    galleryImages: [
+      '/assets/aistudio/image_841804f0.png',
+      '/assets/aistudio/image_8da5553f.png',
+    ],
+    variants: [
+      {
+        label: 'White',
+        colorHex: '#F7F4ED',
+        imageUrl: '/assets/aistudio/image_841804f0.png',
+      },
+      {
+        label: 'Black',
+        colorHex: '#181818',
+        imageUrl: '/assets/aistudio/image_8da5553f.png',
+      },
+    ],
+    sizes: ['White', 'Black'],
+    tag: '2 Colors · White & Black',
+    active: true,
+  },
 ];
 
 export const INITIAL_REVIEWS: Review[] = [

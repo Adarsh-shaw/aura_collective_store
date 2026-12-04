@@ -29,6 +29,7 @@ export function CatalogSection({ searchInputRef }: CatalogSectionProps) {
   } = useStore();
 
   const [sortBy, setSortBy] = useState<SortOption>('featured');
+  const [cardImageIndices, setCardImageIndices] = useState<Record<string, number>>({});
 
   const reviewStatsByProduct = useMemo(() => {
     const map = new Map<string, { sum: number; count: number }>();
@@ -195,6 +196,16 @@ export function CatalogSection({ searchInputRef }: CatalogSectionProps) {
             const defaultSize = product.sizes.includes('Medium')
               ? 'Medium'
               : product.sizes[0];
+            const variants = product.variants && product.variants.length > 0 ? product.variants : null;
+            const gallery =
+              variants
+                ? variants.map((v) => v.imageUrl)
+                : product.galleryImages && product.galleryImages.length > 0
+                ? product.galleryImages
+                : [product.imageUrl];
+            const activeIdx = Math.min(cardImageIndices[product.id] ?? 0, gallery.length - 1);
+            const displaySrc = gallery[activeIdx] || product.imageUrl;
+            const selectedOption = variants?.[activeIdx]?.label || defaultSize;
             const revStat = reviewStatsByProduct.get(product.id);
             return (
               <motion.article
@@ -213,12 +224,39 @@ export function CatalogSection({ searchInputRef }: CatalogSectionProps) {
                     aria-label={`Inspect ${product.title}`}
                   >
                     <SafeImage
-                      src={product.imageUrl}
-                      alt={product.title}
+                      src={displaySrc}
+                      alt={`${product.title}${variants ? ` — ${selectedOption}` : ''}`}
                       loading="lazy"
                       className="w-full h-full object-cover object-center transition-transform duration-300 group-hover:scale-[1.03]"
                     />
                   </button>
+
+                  {gallery.length > 1 && (
+                    <div
+                      className="absolute bottom-2.5 left-1/2 -translate-x-1/2 flex items-center gap-1.5 px-2 py-1 rounded-full bg-black/45 backdrop-blur-xs"
+                      aria-label="Product photo switcher"
+                    >
+                      {gallery.map((_, idx) => (
+                        <button
+                          key={idx}
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setCardImageIndices((prev) => ({
+                              ...prev,
+                              [product.id]: idx,
+                            }));
+                          }}
+                          aria-label={`Show photo ${idx + 1} for ${product.title}`}
+                          className={`h-1.5 rounded-full transition-all cursor-pointer ${
+                            idx === activeIdx
+                              ? 'w-4 bg-white'
+                              : 'w-1.5 bg-white/55 hover:bg-white/85'
+                          }`}
+                        />
+                      ))}
+                    </div>
+                  )}
 
                   <button
                     type="button"
@@ -271,6 +309,45 @@ export function CatalogSection({ searchInputRef }: CatalogSectionProps) {
                     <p className="text-xs text-stone-500 dark:text-stone-400 mt-1 line-clamp-1">
                       {product.fabric}
                     </p>
+
+                    {variants && (
+                      <div className="mt-3 flex items-center gap-2">
+                        <span className="text-[11px] uppercase tracking-wider text-stone-500 dark:text-stone-400">
+                          Color:
+                        </span>
+                        <div className="flex items-center gap-1.5">
+                          {variants.map((variant, idx) => {
+                            const selected = idx === activeIdx;
+                            return (
+                              <button
+                                key={variant.label}
+                                type="button"
+                                onClick={() =>
+                                  setCardImageIndices((prev) => ({
+                                    ...prev,
+                                    [product.id]: idx,
+                                  }))
+                                }
+                                aria-pressed={selected}
+                                className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-medium border transition-colors cursor-pointer ${
+                                  selected
+                                    ? 'border-[#9E3A2B] dark:border-[#D46A57] bg-[#9E3A2B]/10 dark:bg-[#D46A57]/15 text-[#171614] dark:text-[#F2EFE9]'
+                                    : 'border-stone-200 dark:border-stone-700 text-stone-600 dark:text-stone-300 hover:border-stone-400'
+                                }`}
+                              >
+                                {variant.colorHex && (
+                                  <span
+                                    className="w-2.5 h-2.5 rounded-full border border-stone-400/60 shrink-0"
+                                    style={{ backgroundColor: variant.colorHex }}
+                                  />
+                                )}
+                                <span>{variant.label}</span>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    )}
                   </div>
 
                   <div className="flex items-center justify-between gap-3 pt-3 border-t border-stone-100 dark:border-stone-800/80">
@@ -295,11 +372,15 @@ export function CatalogSection({ searchInputRef }: CatalogSectionProps) {
                       </button>
                       <button
                         type="button"
-                        onClick={() => void addToCart(product, defaultSize)}
+                        onClick={() => void addToCart(product, selectedOption)}
                         disabled={product.stock <= 0}
                         className="px-3.5 py-1.5 text-xs font-semibold rounded-md bg-[#171614] dark:bg-[#F2EFE9] text-[#FAF9F6] dark:text-[#171614] hover:opacity-90 disabled:opacity-40 transition-opacity whitespace-nowrap shrink-0 cursor-pointer"
                       >
-                        {product.stock > 0 ? 'Add to Bag' : 'Sold Out'}
+                        {product.stock > 0
+                          ? variants
+                            ? `Add ${selectedOption}`
+                            : 'Add to Bag'
+                          : 'Sold Out'}
                       </button>
                     </div>
                   </div>

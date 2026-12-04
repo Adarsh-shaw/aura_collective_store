@@ -24,6 +24,7 @@ export function ProductModal() {
 
   const [selectedSize, setSelectedSize] = useState('Medium');
   const [customNotes, setCustomNotes] = useState('');
+  const [selectedImageIndex, setSelectedImageIndex] = useState(0);
 
   const [reviewRating, setReviewRating] = useState(5);
   const [hoverRating, setHoverRating] = useState<number | null>(null);
@@ -42,6 +43,7 @@ export function ProductModal() {
       ? 'Medium'
       : activeProduct.sizes[0];
     setSelectedSize(defaultSz);
+    setSelectedImageIndex(0);
     setCustomNotes(profile?.savedMeasurements || '');
     setReviewError(null);
     setEditingReviewId(null);
@@ -141,13 +143,66 @@ export function ProductModal() {
           <div className="grid grid-cols-1 md:grid-cols-12 gap-6 p-5 sm:p-8">
             {/* Gallery Left */}
             <div className="md:col-span-6">
-              <div className="aspect-[4/3] rounded-lg overflow-hidden bg-stone-100 dark:bg-stone-900 border border-stone-200/80 dark:border-stone-800/80">
-                <SafeImage
-                  src={activeProduct.imageUrl}
-                  alt={activeProduct.title}
-                  className="w-full h-full object-cover"
-                />
-              </div>
+              {(() => {
+                const variants =
+                  activeProduct.variants && activeProduct.variants.length > 0
+                    ? activeProduct.variants
+                    : null;
+                const gallery = variants
+                  ? variants.map((v) => v.imageUrl)
+                  : activeProduct.galleryImages && activeProduct.galleryImages.length > 0
+                  ? activeProduct.galleryImages
+                  : [activeProduct.imageUrl];
+                const currentImage = gallery[selectedImageIndex] || activeProduct.imageUrl;
+                return (
+                  <>
+                    <div className="aspect-[4/3] rounded-lg overflow-hidden bg-stone-100 dark:bg-stone-900 border border-stone-200/80 dark:border-stone-800/80">
+                      <SafeImage
+                        src={currentImage}
+                        alt={activeProduct.title}
+                        className="w-full h-full object-cover"
+                      />
+                    </div>
+                    {gallery.length > 1 && (
+                      <div className="mt-3 flex items-center gap-2.5 overflow-x-auto pb-1">
+                        {gallery.map((imgUrl, idx) => {
+                          const isSelected = idx === selectedImageIndex;
+                          const variantLabel = variants?.[idx]?.label;
+                          return (
+                            <button
+                              key={`${imgUrl}-${idx}`}
+                              type="button"
+                              onClick={() => {
+                                setSelectedImageIndex(idx);
+                                if (variantLabel) {
+                                  setSelectedSize(variantLabel);
+                                }
+                              }}
+                              aria-label={`View ${variantLabel || `photo ${idx + 1}`} of ${activeProduct.title}`}
+                              className={`relative w-16 h-16 rounded-md overflow-hidden border-2 shrink-0 transition-all cursor-pointer ${
+                                isSelected
+                                  ? 'border-[#9E3A2B] dark:border-[#D46A57] ring-2 ring-[#9E3A2B]/25 dark:ring-[#D46A57]/25'
+                                  : 'border-stone-200 dark:border-stone-800 opacity-75 hover:opacity-100'
+                              }`}
+                            >
+                              <SafeImage
+                                src={imgUrl}
+                                alt={`${activeProduct.title} ${variantLabel || `view ${idx + 1}`}`}
+                                className="w-full h-full object-cover"
+                              />
+                              {variantLabel && (
+                                <span className="absolute inset-x-0 bottom-0 bg-black/65 text-white text-[10px] font-medium text-center py-0.5 leading-none">
+                                  {variantLabel}
+                                </span>
+                              )}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </>
+                );
+              })()}
               <div className="mt-4 p-4 rounded-lg bg-white dark:bg-[#1C1B19] border border-stone-200/80 dark:border-stone-800/80">
                 <p className="text-xs uppercase tracking-[0.14em] text-stone-500 dark:text-stone-400">
                   Hardware &amp; Craftsmanship
@@ -209,11 +264,13 @@ export function ProductModal() {
                   </span>
                 </p>
 
-                {/* Carry Size & Monogram Edition Selector */}
+                {/* Carry Size / Color Variety & Monogram Edition Selector */}
                 <div className="mt-5">
                   <div className="flex items-center justify-between mb-2">
                     <span className="text-xs font-semibold uppercase tracking-wider text-stone-600 dark:text-stone-300">
-                      Select Carry Size / Finish
+                      {activeProduct.variants && activeProduct.variants.length > 0
+                        ? 'Select Color Variety'
+                        : 'Select Carry Size / Finish'}
                     </span>
                     <span className="inline-flex items-center gap-1 text-xs text-stone-500 dark:text-stone-400">
                       <Ruler className="w-3.5 h-3.5" />
@@ -224,18 +281,31 @@ export function ProductModal() {
                   <div className="flex flex-wrap gap-2">
                     {activeProduct.sizes.map((sz) => {
                       const active = selectedSize === sz;
+                      const variantIdx = activeProduct.variants?.findIndex((v) => v.label === sz) ?? -1;
+                      const variant = variantIdx >= 0 ? activeProduct.variants?.[variantIdx] : undefined;
                       return (
                         <button
                           key={sz}
                           type="button"
-                          onClick={() => setSelectedSize(sz)}
-                          className={`px-3 py-1.5 text-xs font-medium rounded-md border transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                          onClick={() => {
+                            setSelectedSize(sz);
+                            if (variantIdx >= 0) {
+                              setSelectedImageIndex(variantIdx);
+                            }
+                          }}
+                          className={`inline-flex items-center gap-2 px-3 py-1.5 text-xs font-medium rounded-md border transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                             active
                               ? 'border-[#9E3A2B] dark:border-[#D46A57] bg-[#9E3A2B] dark:bg-[#D46A57] text-white dark:text-[#121211]'
                               : 'border-stone-200 dark:border-stone-700 text-stone-700 dark:text-stone-300 hover:border-stone-400'
                           }`}
                         >
-                          {sz}
+                          {variant?.colorHex && (
+                            <span
+                              className="w-3 h-3 rounded-full border border-stone-400/70 shrink-0"
+                              style={{ backgroundColor: variant.colorHex }}
+                            />
+                          )}
+                          <span>{sz}</span>
                         </button>
                       );
                     })}

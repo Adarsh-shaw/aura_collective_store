@@ -36,6 +36,12 @@ export const BLUEPRINT_LIMITS = {
   MAX_QUANTITY: 20,
 } as const;
 
+export interface ProductVariant {
+  label: string;
+  colorHex?: string;
+  imageUrl: string;
+}
+
 export interface Product {
   id: string;
   title: string;
@@ -48,6 +54,8 @@ export interface Product {
   fabric: string;
   artisanNote: string;
   imageUrl: string;
+  galleryImages?: string[];
+  variants?: ProductVariant[];
   sizes: string[];
   tag?: string;
   active: boolean;

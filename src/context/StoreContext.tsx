@@ -283,7 +283,12 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       map.set(p.id, p);
     }
     for (const [id, fp] of Object.entries(firestoreProducts)) {
-      map.set(id, fp);
+      const localMatch = map.get(id);
+      map.set(id, {
+        ...fp,
+        galleryImages: fp.galleryImages ?? localMatch?.galleryImages,
+        variants: fp.variants ?? localMatch?.variants,
+      });
     }
     return Array.from(map.values());
   }, [firestoreProducts]);
@@ -836,6 +841,8 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   const addToCart = async (product: Product, size: string, customNotes?: string) => {
     const cleanSize = size.trim().slice(0, BLUEPRINT_LIMITS.SIZE_MAX) || 'Medium';
     const cleanNotes = customNotes?.trim().slice(0, BLUEPRINT_LIMITS.CUSTOM_NOTES_MAX);
+    const matchedVariant = product.variants?.find((v) => v.label === cleanSize);
+    const chosenImageUrl = matchedVariant?.imageUrl || product.imageUrl;
     const cartItemId = makeCartItemId(product.id, cleanSize);
 
     if (user && user.emailVerified) {
@@ -863,7 +870,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
             size: cleanSize,
             ...(cleanNotes ? { customNotes: cleanNotes } : {}),
             quantity: 1,
-            imageUrl: normalizeProductImageUrl(product.imageUrl).slice(0, BLUEPRINT_LIMITS.IMAGE_URL_MAX),
+            imageUrl: normalizeProductImageUrl(chosenImageUrl).slice(0, BLUEPRINT_LIMITS.IMAGE_URL_MAX),
             updatedAt: serverTimestamp(),
           });
         }
@@ -879,6 +886,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
             ...updated[idx],
             quantity: Math.min(updated[idx].quantity + 1, BLUEPRINT_LIMITS.MAX_QUANTITY),
             customNotes: cleanNotes ?? updated[idx].customNotes,
+            imageUrl: chosenImageUrl,
           };
           return updated;
         }
@@ -893,7 +901,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
             size: cleanSize,
             customNotes: cleanNotes,
             quantity: 1,
-            imageUrl: product.imageUrl,
+            imageUrl: chosenImageUrl,
           },
         ];
       });
