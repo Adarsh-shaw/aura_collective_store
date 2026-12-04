@@ -19,7 +19,7 @@ export function Footer() {
 
   return (
     <footer className="border-t border-stone-200 dark:border-stone-800 bg-white/70 dark:bg-[#171614] text-stone-600 dark:text-stone-400">
-      <div className="max-w-[1440px] mx-auto px-4 sm:px-8 py-12 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-8">
+      <div className="adaptive-frame py-10 sm:py-12 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-8">
         <div className="space-y-3">
           <p className="font-display text-xl font-semibold tracking-[0.12em] uppercase text-[#171614] dark:text-[#F2EFE9]">
             {STORE_NAME}

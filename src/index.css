@@ -6,11 +6,21 @@
     --font-display: 'Cormorant Garamond', Georgia, serif;
     --font-sans: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
     --font-mono: 'JetBrains Mono', ui-monospace, monospace;
+    --app-vw: 100vw;
+    --app-vh: 100dvh;
+    --frame-gutter: clamp(0.75rem, 2.5vw, 2rem);
   }
 
   html {
     font-family: var(--font-sans);
     scroll-behavior: smooth;
+    overflow-x: clip;
+    -webkit-text-size-adjust: 100%;
+  }
+
+  body {
+    min-height: 100dvh;
+    overflow-x: clip;
   }
 
   h1, h2, .font-display {
@@ -20,6 +30,13 @@
   .font-mono-tabular {
     font-family: var(--font-mono);
     font-variant-numeric: tabular-nums;
+  }
+
+  .adaptive-frame {
+    width: 100%;
+    max-width: min(1440px, 100%);
+    margin-inline: auto;
+    padding-inline: var(--frame-gutter);
   }
 }
 

@@ -17,18 +17,11 @@ import { AnimatePresence, motion } from 'motion/react';
 import QRCode from 'qrcode';
 import { useStore } from '../context/StoreContext';
 import { STORE_NAME, STORE_PAYMENT_PHONE, STORE_UPI_ID } from '../data/catalog';
+import { useViewport } from '../hooks/useViewport';
 import { BLUEPRINT_LIMITS, type Order } from '../types/store';
 import { SafeImage } from './SafeImage';
 
 type CheckoutPaymentMethod = 'UPI' | 'COD';
-
-function detectMobileDevice(): boolean {
-  if (typeof window === 'undefined') return false;
-  const ua = navigator.userAgent || '';
-  const mobileUa = /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(ua);
-  const coarsePointer = window.matchMedia?.('(pointer: coarse)').matches ?? false;
-  return mobileUa || (coarsePointer && window.innerWidth < 900) || window.innerWidth < 768;
-}
 
 export function CartDrawer() {
   const {
@@ -45,6 +38,9 @@ export function CartDrawer() {
     showToast,
   } = useStore();
 
+  const { isMobile: viewportIsMobile, isTouch } = useViewport();
+  const isMobile = viewportIsMobile || (isTouch && typeof window !== 'undefined' && window.innerWidth < 900);
+
   const [step, setStep] = useState<'bag' | 'checkout' | 'confirmed'>('bag');
   const [customerName, setCustomerName] = useState('');
   const [phone, setPhone] = useState('');
@@ -56,18 +52,11 @@ export function CartDrawer() {
   const [screenshotFileName, setScreenshotFileName] = useState<string>('');
   const [screenshotPreviewUrl, setScreenshotPreviewUrl] = useState<string>('');
   const [qrDataUrl, setQrDataUrl] = useState<string>('');
-  const [isMobile, setIsMobile] = useState<boolean>(() => detectMobileDevice());
   const [showQrOnMobile, setShowQrOnMobile] = useState(false);
 
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [confirmedOrder, setConfirmedOrder] = useState<Order | null>(null);
-
-  useEffect(() => {
-    const onResize = () => setIsMobile(detectMobileDevice());
-    window.addEventListener('resize', onResize);
-    return () => window.removeEventListener('resize', onResize);
-  }, []);
 
   useEffect(() => {
     if (user?.displayName && !customerName) {
@@ -213,13 +202,13 @@ export function CartDrawer() {
             animate={{ x: 0 }}
             exit={{ x: '100%' }}
             transition={{ duration: 0.24, ease: [0.16, 1, 0.3, 1] }}
-            className="w-full max-w-md bg-[#FAF9F6] dark:bg-[#121211] border-l border-stone-200 dark:border-stone-800 h-full flex flex-col shadow-2xl"
+            className="w-full sm:max-w-md bg-[#FAF9F6] dark:bg-[#121211] border-l border-stone-200 dark:border-stone-800 h-dvh flex flex-col shadow-2xl"
           >
             {/* Header */}
-            <div className="px-6 py-4 border-b border-stone-200 dark:border-stone-800 flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <ShoppingBag className="w-4 h-4 text-[#9E3A2B] dark:text-[#D46A57]" />
-                <h2 className="font-display text-2xl font-semibold text-[#171614] dark:text-[#F2EFE9]">
+            <div className="px-4 sm:px-6 py-3.5 sm:py-4 border-b border-stone-200 dark:border-stone-800 flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2 min-w-0">
+                <ShoppingBag className="w-4 h-4 text-[#9E3A2B] dark:text-[#D46A57] shrink-0" />
+                <h2 className="font-display text-xl sm:text-2xl font-semibold text-[#171614] dark:text-[#F2EFE9] truncate">
                   {step === 'bag'
                     ? 'Shopping Bag'
                     : step === 'checkout'
@@ -231,14 +220,14 @@ export function CartDrawer() {
                 type="button"
                 onClick={() => setIsCartOpen(false)}
                 aria-label="Close bag"
-                className="p-2 rounded-md text-stone-500 hover:text-[#171614] dark:hover:text-[#F2EFE9] cursor-pointer"
+                className="p-2 rounded-md text-stone-500 hover:text-[#171614] dark:hover:text-[#F2EFE9] shrink-0 cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
 
             {/* Body */}
-            <div className="flex-1 overflow-y-auto px-6 py-5">
+            <div className="flex-1 overflow-y-auto px-4 sm:px-6 py-4 sm:py-5">
               {step === 'confirmed' && confirmedOrder ? (
                 <div className="py-6 space-y-5">
                   <div className="flex items-center gap-3 text-emerald-700 dark:text-emerald-400">
@@ -480,7 +469,7 @@ export function CartDrawer() {
                     />
                   </div>
 
-                  <div className="grid grid-cols-2 gap-3">
+                  <div className="grid grid-cols-1 min-[360px]:grid-cols-2 gap-3">
                     <div>
                       <label className="block text-xs font-medium text-stone-600 dark:text-stone-300 mb-1">
                         City
@@ -734,7 +723,7 @@ export function CartDrawer() {
 
             {/* Footer Totals & Action */}
             {cart.length > 0 && step !== 'confirmed' && (
-              <div className="px-6 py-4 border-t border-stone-200 dark:border-stone-800 bg-white dark:bg-[#1C1B19] space-y-3">
+              <div className="px-4 sm:px-6 py-4 border-t border-stone-200 dark:border-stone-800 bg-white dark:bg-[#1C1B19] space-y-3">
                 <div className="space-y-1 text-sm">
                   <div className="flex justify-between text-stone-600 dark:text-stone-400">
                     <span>Subtotal</span>

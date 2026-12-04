@@ -68,10 +68,10 @@ export function CatalogSection({ searchInputRef }: CatalogSectionProps) {
   return (
     <section
       id="collections"
-      className="max-w-[1440px] mx-auto px-4 sm:px-8 py-12 md:py-16 border-t border-stone-200 dark:border-stone-800"
+      className="adaptive-frame py-10 sm:py-12 md:py-16 border-t border-stone-200 dark:border-stone-800"
     >
       {/* Section Header & Search */}
-      <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-6 mb-8">
+      <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-5 sm:gap-6 mb-6 sm:mb-8">
         <div>
           <p className="text-xs uppercase tracking-[0.16em] text-stone-500 dark:text-stone-400">
             Curated Small-Batch Catalog
@@ -81,9 +81,9 @@ export function CatalogSection({ searchInputRef }: CatalogSectionProps) {
           </h2>
         </div>
 
-        <div className="flex flex-wrap items-center gap-3">
+        <div className="flex flex-col min-[420px]:flex-row items-stretch min-[420px]:items-center gap-2.5 sm:gap-3 w-full lg:w-auto">
           {/* Live Search Input */}
-          <div className="relative flex-1 sm:flex-initial sm:w-64">
+          <div className="relative flex-1 sm:w-64 min-w-0">
             <Search className="w-4 h-4 text-stone-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
               ref={searchInputRef}
@@ -107,13 +107,13 @@ export function CatalogSection({ searchInputRef }: CatalogSectionProps) {
           </div>
 
           {/* Sort Select */}
-          <div className="flex items-center gap-2 border border-stone-200 dark:border-stone-800 rounded-md bg-white dark:bg-[#1C1B19] px-3 py-2">
-            <SlidersHorizontal className="w-3.5 h-3.5 text-stone-500 dark:text-stone-400" />
+          <div className="flex items-center gap-2 border border-stone-200 dark:border-stone-800 rounded-md bg-white dark:bg-[#1C1B19] px-3 py-2 shrink-0">
+            <SlidersHorizontal className="w-3.5 h-3.5 text-stone-500 dark:text-stone-400 shrink-0" />
             <select
               value={sortBy}
               onChange={(e) => setSortBy(e.target.value as SortOption)}
               aria-label="Sort products"
-              className="text-sm bg-transparent text-[#171614] dark:text-[#F2EFE9] focus:outline-none cursor-pointer"
+              className="text-sm bg-transparent text-[#171614] dark:text-[#F2EFE9] focus:outline-none cursor-pointer w-full"
             >
               <option value="featured" className="dark:bg-[#1C1B19]">Featured</option>
               <option value="price-asc" className="dark:bg-[#1C1B19]">Price: Low to High</option>
@@ -124,9 +124,9 @@ export function CatalogSection({ searchInputRef }: CatalogSectionProps) {
       </div>
 
       {/* Category & Collection Filter Controls */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-8 border-b border-stone-200/80 dark:border-stone-800/80">
+      <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 sm:gap-4 pb-6 sm:pb-8 border-b border-stone-200/80 dark:border-stone-800/80">
         {/* Category Segmented Tabs */}
-        <div className="inline-flex items-center gap-1 p-1 rounded-lg bg-stone-200/70 dark:bg-[#1C1B19] self-start">
+        <div className="inline-flex items-center gap-1 p-1 rounded-lg bg-stone-200/70 dark:bg-[#1C1B19] self-start max-w-full overflow-x-auto">
           {CATEGORIES_LIST.map((cat) => {
             const active = selectedCategory === cat;
             return (
@@ -147,7 +147,7 @@ export function CatalogSection({ searchInputRef }: CatalogSectionProps) {
         </div>
 
         {/* Themed Collection Filter Buttons */}
-        <div className="flex items-center gap-2 overflow-x-auto pb-1 md:pb-0">
+        <div className="flex items-center gap-2 max-w-full overflow-x-auto pb-1 md:pb-0">
           {COLLECTIONS_LIST.map((col) => {
             const active = selectedCollection === col;
             return (
@@ -190,7 +190,7 @@ export function CatalogSection({ searchInputRef }: CatalogSectionProps) {
           </button>
         </div>
       ) : (
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-8 pt-8">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4 gap-5 sm:gap-8 pt-6 sm:pt-8">
           {filteredProducts.map((product) => {
             const wished = isInWishlist(product.id);
             const defaultSize = product.sizes.includes('Medium')
@@ -273,7 +273,7 @@ export function CatalogSection({ searchInputRef }: CatalogSectionProps) {
                 </div>
 
                 {/* Clean Unboxed Metadata + Consistent Field Order */}
-                <div className="p-5 flex-1 flex flex-col justify-between gap-4">
+                <div className="p-4 sm:p-5 flex-1 flex flex-col justify-between gap-4">
                   <div>
                     <div className="flex items-center justify-between gap-2 text-xs text-stone-500 dark:text-stone-400">
                       <span className="truncate">
@@ -311,11 +311,11 @@ export function CatalogSection({ searchInputRef }: CatalogSectionProps) {
                     </p>
 
                     {variants && (
-                      <div className="mt-3 flex items-center gap-2">
+                      <div className="mt-3 flex flex-wrap items-center gap-2">
                         <span className="text-[11px] uppercase tracking-wider text-stone-500 dark:text-stone-400">
                           Color:
                         </span>
-                        <div className="flex items-center gap-1.5">
+                        <div className="flex flex-wrap items-center gap-1.5">
                           {variants.map((variant, idx) => {
                             const selected = idx === activeIdx;
                             return (
@@ -350,7 +350,7 @@ export function CatalogSection({ searchInputRef }: CatalogSectionProps) {
                     )}
                   </div>
 
-                  <div className="flex items-center justify-between gap-3 pt-3 border-t border-stone-100 dark:border-stone-800/80">
+                  <div className="flex flex-wrap items-center justify-between gap-2.5 pt-3 border-t border-stone-100 dark:border-stone-800/80">
                     <div className="flex items-baseline gap-2">
                       <span className="font-mono-tabular text-[15px] font-semibold text-[#171614] dark:text-[#F2EFE9]">
                         ₹{product.price.toLocaleString('en-IN')}
@@ -362,7 +362,7 @@ export function CatalogSection({ searchInputRef }: CatalogSectionProps) {
                       )}
                     </div>
 
-                    <div className="flex items-center gap-2">
+                    <div className="flex items-center gap-2 ml-auto">
                       <button
                         type="button"
                         onClick={() => setActiveProduct(product)}

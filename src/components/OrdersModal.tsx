@@ -3,6 +3,7 @@ import { Heart, LogOut, Mail, Package, RefreshCw, X } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
 import { useStore } from '../context/StoreContext';
 import { STORE_CONTACT_EMAIL } from '../data/catalog';
+import { useViewport } from '../hooks/useViewport';
 import { SafeImage } from './SafeImage';
 
 export function OrdersModal() {
@@ -22,6 +23,7 @@ export function OrdersModal() {
     setActiveProduct,
   } = useStore();
 
+  const { isMobile } = useViewport();
   const [tab, setTab] = useState<'orders' | 'wishlist'>('orders');
   const [syncingCatalog, setSyncingCatalog] = useState(false);
 
@@ -39,7 +41,9 @@ export function OrdersModal() {
   return (
     <AnimatePresence>
       <div
-        className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/55 backdrop-blur-xs"
+        className={`fixed inset-0 z-50 flex items-center justify-center bg-black/55 backdrop-blur-xs ${
+          isMobile ? 'p-0' : 'p-4'
+        }`}
         role="dialog"
         aria-modal="true"
         aria-label="Account, Wishlist & Live Orders"
@@ -49,22 +53,26 @@ export function OrdersModal() {
           animate={{ opacity: 1, y: 0 }}
           exit={{ opacity: 0, y: 12 }}
           transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
-          className="w-full max-w-2xl max-h-[88vh] bg-[#FAF9F6] dark:bg-[#121211] border border-stone-200 dark:border-stone-800 rounded-xl flex flex-col overflow-hidden shadow-2xl"
+          className={`w-full bg-[#FAF9F6] dark:bg-[#121211] border-stone-200 dark:border-stone-800 flex flex-col overflow-hidden shadow-2xl ${
+            isMobile
+              ? 'h-dvh rounded-none border-0'
+              : 'max-w-2xl max-h-[88dvh] rounded-xl border'
+          }`}
         >
           {/* Header */}
-          <div className="px-6 py-4 border-b border-stone-200 dark:border-stone-800 flex items-center justify-between">
-            <div>
-              <h2 className="font-display text-2xl font-semibold text-[#171614] dark:text-[#F2EFE9]">
+          <div className="px-4 sm:px-6 py-3.5 sm:py-4 border-b border-stone-200 dark:border-stone-800 flex items-center justify-between gap-3">
+            <div className="min-w-0">
+              <h2 className="font-display text-xl sm:text-2xl font-semibold text-[#171614] dark:text-[#F2EFE9] truncate">
                 {user ? user.displayName || 'Your Aura Collective Account' : 'Account & Saved Purses'}
               </h2>
               {user && (
-                <p className="text-xs text-stone-500 dark:text-stone-400">
+                <p className="text-xs text-stone-500 dark:text-stone-400 truncate">
                   {user.email}
                   {isAdmin ? ' · Studio Admin' : ''}
                 </p>
               )}
             </div>
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-2 shrink-0">
               {user && (
                 <button
                   type="button"
@@ -87,12 +95,12 @@ export function OrdersModal() {
           </div>
 
           {/* Segmented Tabs */}
-          <div className="px-6 pt-4 flex flex-wrap items-center justify-between gap-3">
-            <div className="inline-flex items-center gap-1 p-1 rounded-lg bg-stone-200/70 dark:bg-[#1C1B19]">
+          <div className="px-4 sm:px-6 pt-3.5 sm:pt-4 flex flex-wrap items-center justify-between gap-3">
+            <div className="inline-flex items-center gap-1 p-1 rounded-lg bg-stone-200/70 dark:bg-[#1C1B19] max-w-full overflow-x-auto">
               <button
                 type="button"
                 onClick={() => setTab('orders')}
-                className={`px-3.5 py-1.5 text-xs font-medium rounded-md transition-colors cursor-pointer ${
+                className={`px-3.5 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                   tab === 'orders'
                     ? 'bg-white dark:bg-[#2C2A27] text-[#171614] dark:text-[#F2EFE9]'
                     : 'text-stone-600 dark:text-stone-400'
@@ -103,7 +111,7 @@ export function OrdersModal() {
               <button
                 type="button"
                 onClick={() => setTab('wishlist')}
-                className={`px-3.5 py-1.5 text-xs font-medium rounded-md transition-colors cursor-pointer ${
+                className={`px-3.5 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                   tab === 'wishlist'
                     ? 'bg-white dark:bg-[#2C2A27] text-[#171614] dark:text-[#F2EFE9]'
                     : 'text-stone-600 dark:text-stone-400'
@@ -114,7 +122,7 @@ export function OrdersModal() {
             </div>
 
             {isAdmin && (
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 <button
                   type="button"
                   onClick={() => {
@@ -139,7 +147,7 @@ export function OrdersModal() {
           </div>
 
           {/* Content */}
-          <div className="flex-1 overflow-y-auto px-6 py-5">
+          <div className="flex-1 overflow-y-auto px-4 sm:px-6 py-4 sm:py-5">
             {tab === 'orders' ? (
               !user ? (
                 <div className="py-12 text-center space-y-4">

@@ -5,9 +5,9 @@ export function AtelierSection() {
   return (
     <section
       id="atelier"
-      className="max-w-[1440px] mx-auto px-4 sm:px-8 py-14 md:py-20 border-t border-stone-200 dark:border-stone-800"
+      className="adaptive-frame py-12 sm:py-14 md:py-20 border-t border-stone-200 dark:border-stone-800"
     >
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-14 items-stretch">
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 sm:gap-10 lg:gap-14 items-stretch">
         {/* Documentary Atelier Photo */}
         <div className="lg:col-span-6 rounded-lg overflow-hidden bg-stone-100 dark:bg-stone-900 border border-stone-200/80 dark:border-stone-800/80 aspect-[4/3] lg:aspect-auto">
           <img

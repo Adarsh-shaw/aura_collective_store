@@ -2,10 +2,12 @@ import { useEffect, useMemo, useState } from 'react';
 import { Check, Heart, Pencil, Ruler, Star, Trash2, X } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
 import { useStore } from '../context/StoreContext';
+import { useViewport } from '../hooks/useViewport';
 import { BLUEPRINT_LIMITS } from '../types/store';
 import { SafeImage } from './SafeImage';
 
 export function ProductModal() {
+  const { isMobile } = useViewport();
   const {
     activeProduct,
     setActiveProduct,
@@ -119,7 +121,9 @@ export function ProductModal() {
   return (
     <AnimatePresence>
       <div
-        className="fixed inset-0 z-50 flex items-center justify-center p-0 sm:p-6 bg-black/55 backdrop-blur-xs"
+        className={`fixed inset-0 z-50 flex items-center justify-center bg-black/55 backdrop-blur-xs ${
+          isMobile ? 'p-0' : 'p-4 sm:p-6'
+        }`}
         role="dialog"
         aria-modal="true"
         aria-label={activeProduct.title}
@@ -129,18 +133,27 @@ export function ProductModal() {
           animate={{ opacity: 1, y: 0 }}
           exit={{ opacity: 0, y: 16 }}
           transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
-          className="relative w-full h-full sm:h-auto sm:max-h-[90vh] sm:max-w-4xl bg-[#FAF9F6] dark:bg-[#121211] sm:rounded-xl border border-stone-200 dark:border-stone-800 overflow-y-auto shadow-2xl"
+          className={`relative w-full bg-[#FAF9F6] dark:bg-[#121211] border-stone-200 dark:border-stone-800 overflow-y-auto shadow-2xl ${
+            isMobile
+              ? 'h-dvh rounded-none border-0'
+              : 'max-h-[90dvh] max-w-4xl rounded-xl border'
+          }`}
         >
-          <button
-            type="button"
-            onClick={() => setActiveProduct(null)}
-            aria-label="Close product details"
-            className="sticky top-4 float-right mr-4 mt-4 z-10 p-2 rounded-md bg-white/90 dark:bg-[#1C1B19]/90 text-[#171614] dark:text-[#F2EFE9] border border-stone-200 dark:border-stone-800 cursor-pointer"
-          >
-            <X className="w-4 h-4" />
-          </button>
+          <div className="sticky top-0 z-20 flex items-center justify-between gap-3 px-4 sm:px-6 py-3 bg-[#FAF9F6]/95 dark:bg-[#121211]/95 backdrop-blur-md border-b border-stone-200/70 dark:border-stone-800/70 md:border-b-0 md:bg-transparent md:dark:bg-transparent md:backdrop-blur-none md:justify-end md:pb-0 md:pt-4">
+            <span className="md:hidden text-xs font-semibold uppercase tracking-[0.12em] text-stone-500 dark:text-stone-400 truncate">
+              {activeProduct.collection} · {activeProduct.category}
+            </span>
+            <button
+              type="button"
+              onClick={() => setActiveProduct(null)}
+              aria-label="Close product details"
+              className="p-2 rounded-md bg-white/95 dark:bg-[#1C1B19]/95 text-[#171614] dark:text-[#F2EFE9] border border-stone-200 dark:border-stone-800 shrink-0 cursor-pointer"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-12 gap-6 p-5 sm:p-8">
+          <div className="grid grid-cols-1 md:grid-cols-12 gap-5 sm:gap-6 px-4 pb-6 pt-4 sm:px-8 sm:pb-8 sm:pt-2">
             {/* Gallery Left */}
             <div className="md:col-span-6">
               {(() => {

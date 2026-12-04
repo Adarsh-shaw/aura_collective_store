@@ -16,10 +16,12 @@ import { Navbar } from './components/Navbar';
 import { OrdersModal } from './components/OrdersModal';
 import { ProductModal } from './components/ProductModal';
 import { StoreProvider, useStore } from './context/StoreContext';
+import { useViewport } from './hooks/useViewport';
 
 function StorefrontShell() {
   const searchInputRef = useRef<HTMLInputElement | null>(null);
   const { toastMessage, isAdminView } = useStore();
+  const { isMobile } = useViewport();
 
   const handleFocusSearch = () => {
     document.getElementById('collections')?.scrollIntoView({ behavior: 'smooth' });
@@ -33,10 +35,10 @@ function StorefrontShell() {
       {isAdminView ? (
         <AdminPage />
       ) : (
-        <div className="min-h-screen flex flex-col bg-[#FAF9F6] dark:bg-[#121211] text-[#171614] dark:text-[#F2EFE9] transition-colors">
+        <div className="min-h-dvh w-full max-w-full overflow-x-clip flex flex-col bg-[#FAF9F6] dark:bg-[#121211] text-[#171614] dark:text-[#F2EFE9] transition-colors">
           <Navbar onFocusSearch={handleFocusSearch} />
 
-          <main className="flex-1">
+          <main className="flex-1 w-full min-w-0">
             <HeroSection />
             <CatalogSection searchInputRef={searchInputRef} />
             <AtelierSection />
@@ -60,7 +62,11 @@ function StorefrontShell() {
             transition={{ duration: 0.18 }}
             role="status"
             aria-live="polite"
-            className="fixed bottom-5 right-5 z-50 max-w-sm px-4 py-3 rounded-lg bg-[#171614] dark:bg-[#F2EFE9] text-[#FAF9F6] dark:text-[#171614] text-xs font-medium shadow-lg"
+            className={`fixed z-50 px-4 py-3 rounded-lg bg-[#171614] dark:bg-[#F2EFE9] text-[#FAF9F6] dark:text-[#171614] text-xs font-medium shadow-lg ${
+              isMobile
+                ? 'bottom-4 inset-x-3 text-center'
+                : 'bottom-5 right-5 max-w-sm'
+            }`}
           >
             {toastMessage}
           </motion.div>

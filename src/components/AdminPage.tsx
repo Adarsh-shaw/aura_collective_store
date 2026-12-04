@@ -543,8 +543,8 @@ export function AdminPage() {
   // Owner Gate: If not signed in or not an authorized owner account
   if (!user || !isAdmin) {
     return (
-      <div className="min-h-screen bg-[#FAF9F6] dark:bg-[#121211] text-[#171614] dark:text-[#F2EFE9] flex flex-col">
-        <header className="h-16 px-4 sm:px-8 border-b border-stone-200 dark:border-stone-800 flex items-center justify-between">
+      <div className="min-h-dvh w-full max-w-full overflow-x-clip bg-[#FAF9F6] dark:bg-[#121211] text-[#171614] dark:text-[#F2EFE9] flex flex-col">
+        <header className="h-14 sm:h-16 px-4 sm:px-8 border-b border-stone-200 dark:border-stone-800 flex items-center justify-between">
           <button
             type="button"
             onClick={() => setIsAdminView(false)}
@@ -563,8 +563,8 @@ export function AdminPage() {
           </button>
         </header>
 
-        <main className="flex-1 flex items-center justify-center px-4 py-12">
-          <div className="max-w-md w-full p-8 rounded-lg bg-white dark:bg-[#1C1B19] border border-stone-200 dark:border-stone-800 space-y-5">
+        <main className="flex-1 flex items-center justify-center px-4 py-10 sm:py-12">
+          <div className="max-w-md w-full p-6 sm:p-8 rounded-lg bg-white dark:bg-[#1C1B19] border border-stone-200 dark:border-stone-800 space-y-5">
             <div className="flex items-center gap-2.5 text-[#9E3A2B] dark:text-[#D46A57]">
               <ShieldAlert className="w-5 h-5" />
               <span className="text-xs font-semibold uppercase tracking-[0.16em]">
@@ -617,10 +617,10 @@ export function AdminPage() {
   const sizePool = form.category === 'Clutches' ? CLUTCH_SIZES : BAG_SIZES;
 
   return (
-    <div className="min-h-screen bg-[#FAF9F6] dark:bg-[#121211] text-[#171614] dark:text-[#F2EFE9] flex flex-col lg:flex-row">
+    <div className="min-h-dvh w-full max-w-full overflow-x-clip bg-[#FAF9F6] dark:bg-[#121211] text-[#171614] dark:text-[#F2EFE9] flex flex-col lg:flex-row">
       {/* Left Sidebar Navigation */}
       <aside className="lg:w-64 shrink-0 border-b lg:border-b-0 lg:border-r border-stone-200 dark:border-stone-800 bg-white dark:bg-[#1C1B19] flex flex-col justify-between">
-        <div className="p-5 space-y-6">
+        <div className="p-4 sm:p-5 space-y-4 sm:space-y-6">
           <div className="flex items-center justify-between">
             <div>
               <p className="font-display text-lg font-semibold tracking-[0.1em] uppercase">
@@ -1196,7 +1196,7 @@ export function AdminPage() {
                   </p>
                 </div>
 
-                <div className="flex items-center justify-between pt-2">
+                <div className="flex flex-wrap items-center justify-between gap-3 pt-2">
                   <label className="inline-flex items-center gap-2.5 text-sm cursor-pointer">
                     <input
                       type="checkbox"
@@ -1210,7 +1210,7 @@ export function AdminPage() {
                   <button
                     type="submit"
                     disabled={saving}
-                    className="px-6 py-2.5 rounded-md bg-[#9E3A2B] hover:bg-[#873022] dark:bg-[#D46A57] dark:hover:bg-[#c25b49] text-white dark:text-[#121211] text-sm font-semibold transition-colors disabled:opacity-50 cursor-pointer"
+                    className="w-full sm:w-auto px-6 py-2.5 rounded-md bg-[#9E3A2B] hover:bg-[#873022] dark:bg-[#D46A57] dark:hover:bg-[#c25b49] text-white dark:text-[#121211] text-sm font-semibold transition-colors disabled:opacity-50 cursor-pointer"
                   >
                     {saving
                       ? 'Saving to Firestore...'
