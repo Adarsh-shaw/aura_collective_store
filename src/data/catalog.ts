@@ -102,6 +102,24 @@ export const INITIAL_CATALOG: Product[] = [
     tag: 'Dispatch: 1 Day',
     active: true,
   },
+  {
+    id: 'elite-classy-women-handbag',
+    title: 'Elite Classy Women Handbags',
+    collection: 'Structured',
+    category: 'Totes',
+    price: 1699,
+    originalPrice: 2199,
+    stock: 22,
+    description:
+      'Upgrade your everyday look with timeless elegance. Designed as a refined blend of style, comfort, and functionality, this structured handbag features an elegant solid pattern with contrast espresso trim, buckled shoulder straps, and a knotted scarf accent. Lightweight with one spacious compartment—perfect for college, office, shopping, and outings. Dispatch: Within 1 Day.',
+    fabric: 'Premium PU Material · Solid Pattern · 1 Compartment',
+    artisanNote:
+      'Structured cream & espresso trim with brushed gold buckles, front pocket, knotted ribbon scarf accent, and 1 spacious lightweight compartment. Dispatched within 1 day.',
+    imageUrl: '/assets/aistudio/image_15b91997.png',
+    sizes: ['Free Size'],
+    tag: 'Dispatch: 1 Day',
+    active: true,
+  },
 ];
 
 export const INITIAL_REVIEWS: Review[] = [];

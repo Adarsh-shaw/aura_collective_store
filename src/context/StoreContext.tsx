@@ -311,7 +311,9 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       map.set(id, {
         ...fp,
         imageUrl:
-          fp.imageUrl === '/assets/aistudio/image_ac23073b.png' && localMatch
+          (fp.imageUrl === '/assets/aistudio/image_ac23073b.png' ||
+            fp.imageUrl === '/assets/aistudio/image_5d5c24c1.png') &&
+          localMatch
             ? localMatch.imageUrl
             : fp.imageUrl,
         galleryImages: fp.galleryImages ?? localMatch?.galleryImages,
