@@ -1,5 +1,5 @@
 import { useMemo, useState, type RefObject } from 'react';
-import { Heart, Search, SlidersHorizontal, Star, X } from 'lucide-react';
+import { Check, Heart, Search, Share2, SlidersHorizontal, Star, X } from 'lucide-react';
 import { motion } from 'motion/react';
 import { useStore } from '../context/StoreContext';
 import { CATEGORIES_LIST, COLLECTIONS_LIST } from '../data/catalog';
@@ -23,6 +23,7 @@ export function CatalogSection({ searchInputRef }: CatalogSectionProps) {
     searchQuery,
     setSearchQuery,
     setActiveProduct,
+    shareProduct,
     addToCart,
     toggleWishlist,
     isInWishlist,
@@ -30,6 +31,7 @@ export function CatalogSection({ searchInputRef }: CatalogSectionProps) {
 
   const [sortBy, setSortBy] = useState<SortOption>('featured');
   const [cardImageIndices, setCardImageIndices] = useState<Record<string, number>>({});
+  const [copiedProductId, setCopiedProductId] = useState<string | null>(null);
 
   const reviewStatsByProduct = useMemo(() => {
     const map = new Map<string, { sum: number; count: number }>();
@@ -258,18 +260,42 @@ export function CatalogSection({ searchInputRef }: CatalogSectionProps) {
                     </div>
                   )}
 
-                  <button
-                    type="button"
-                    onClick={() => void toggleWishlist(product)}
-                    aria-label={wished ? `Remove ${product.title} from wishlist` : `Save ${product.title} to wishlist`}
-                    className="absolute top-3 right-3 p-2 rounded-md bg-white/90 dark:bg-[#121211]/85 text-[#171614] dark:text-[#F2EFE9] hover:scale-105 transition-transform cursor-pointer"
-                  >
-                    <Heart
-                      className={`w-4 h-4 ${
-                        wished ? 'fill-[#9E3A2B] text-[#9E3A2B] dark:fill-[#D46A57] dark:text-[#D46A57]' : ''
-                      }`}
-                    />
-                  </button>
+                  <div className="absolute top-3 right-3 flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        void shareProduct(product).then(() => {
+                          setCopiedProductId(product.id);
+                          window.setTimeout(() => {
+                            setCopiedProductId((curr) => (curr === product.id ? null : curr));
+                          }, 2000);
+                        });
+                      }}
+                      aria-label={`Share unique link for ${product.title}`}
+                      title="Share product link"
+                      className="p-2 rounded-md bg-white/90 dark:bg-[#121211]/85 text-[#171614] dark:text-[#F2EFE9] hover:scale-105 transition-transform cursor-pointer"
+                    >
+                      {copiedProductId === product.id ? (
+                        <Check className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
+                      ) : (
+                        <Share2 className="w-4 h-4" />
+                      )}
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => void toggleWishlist(product)}
+                      aria-label={wished ? `Remove ${product.title} from wishlist` : `Save ${product.title} to wishlist`}
+                      className="p-2 rounded-md bg-white/90 dark:bg-[#121211]/85 text-[#171614] dark:text-[#F2EFE9] hover:scale-105 transition-transform cursor-pointer"
+                    >
+                      <Heart
+                        className={`w-4 h-4 ${
+                          wished ? 'fill-[#9E3A2B] text-[#9E3A2B] dark:fill-[#D46A57] dark:text-[#D46A57]' : ''
+                        }`}
+                      />
+                    </button>
+                  </div>
                 </div>
 
                 {/* Clean Unboxed Metadata + Consistent Field Order */}

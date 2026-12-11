@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useEffect, useMemo, useState } from 'react';
+import React, { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import {
   onAuthStateChanged,
   signInWithPopup,
@@ -23,6 +23,7 @@ import {
 import {
   INITIAL_CATALOG,
   INITIAL_REVIEWS,
+  STORE_NAME,
   STUDIO_ADMIN_EMAILS,
 } from '../data/catalog';
 import {
@@ -129,6 +130,7 @@ interface StoreContextValue {
   setIsAdminView: (open: boolean) => void;
   activeProduct: Product | null;
   setActiveProduct: (product: Product | null) => void;
+  shareProduct: (product: Product) => Promise<'shared' | 'copied'>;
   isCartOpen: boolean;
   setIsCartOpen: (open: boolean) => void;
   isOrdersOpen: boolean;
@@ -143,6 +145,30 @@ const GUEST_CART_KEY = 'aura_collective_guest_cart_v1';
 const GUEST_WISHLIST_KEY = 'aura_collective_guest_wishlist_v1';
 const THEME_KEY = 'aura_collective_theme';
 const DELETED_PRODUCTS_KEY = 'aura_collective_deleted_products_v1';
+
+export function getProductShareUrl(productId: string): string {
+  if (typeof window === 'undefined') {
+    return `?product=${encodeURIComponent(productId)}`;
+  }
+  const url = new URL(window.location.href);
+  url.hash = '';
+  url.searchParams.set('product', productId);
+  return url.toString();
+}
+
+function buildCleanStorefrontUrl(hash = ''): string {
+  const url = new URL(window.location.href);
+  url.searchParams.delete('product');
+  url.hash = hash;
+  return `${url.pathname}${url.search}${url.hash}`;
+}
+
+function buildProductRelativeUrl(productId: string): string {
+  const url = new URL(window.location.href);
+  url.hash = '';
+  url.searchParams.set('product', productId);
+  return `${url.pathname}${url.search}`;
+}
 
 function sanitizeIdPart(raw: string): string {
   return raw.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 64) || 'item';
@@ -216,34 +242,208 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     }
     return false;
   });
-  const [activeProduct, setActiveProduct] = useState<Product | null>(null);
-  const [isCartOpen, setIsCartOpen] = useState(false);
-  const [isOrdersOpen, setIsOrdersOpen] = useState(false);
+  const [requestedProductId, setRequestedProductId] = useState<string | null>(() => {
+    if (typeof window === 'undefined') return null;
+    return new URLSearchParams(window.location.search).get('product');
+  });
+  const [isCartOpen, setIsCartOpenState] = useState(false);
+  const [isOrdersOpen, setIsOrdersOpenState] = useState(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
+  const historyActionTokenRef = useRef(0);
 
-  const setIsAdminView = (open: boolean) => {
-    setIsAdminViewState(open);
+  // If visitor opened a shared ?product=... URL directly, keep a storefront base entry
+  // behind it so pressing the device Back button returns to the store instead of exiting.
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const initialPid = new URLSearchParams(window.location.search).get('product');
+    if (initialPid && !window.history.state?.auraSeeded) {
+      const baseUrl = buildCleanStorefrontUrl();
+      const productUrl = buildProductRelativeUrl(initialPid);
+      window.history.replaceState({ auraBase: true }, '', baseUrl);
+      window.history.pushState(
+        { auraOverlay: 'product', productId: initialPid, auraSeeded: true },
+        '',
+        productUrl
+      );
+    }
+  }, []);
+
+  useEffect(() => {
+    const onPopState = (event: PopStateEvent) => {
+      const overlayState = (event.state ?? window.history.state) as
+        | { auraOverlay?: string; productId?: string }
+        | null;
+      const params = new URLSearchParams(window.location.search);
+      setRequestedProductId(params.get('product'));
+      setIsAdminViewState(window.location.hash === '#admin');
+      setIsCartOpenState(overlayState?.auraOverlay === 'cart');
+      setIsOrdersOpenState(overlayState?.auraOverlay === 'orders');
+    };
+    const onHashChange = () => {
+      setIsAdminViewState(window.location.hash === '#admin');
+    };
+
+    window.addEventListener('popstate', onPopState);
+    window.addEventListener('hashchange', onHashChange);
+    return () => {
+      window.removeEventListener('popstate', onPopState);
+      window.removeEventListener('hashchange', onHashChange);
+    };
+  }, []);
+
+  const scheduleOverlayBack = (expectedOverlay: 'product' | 'cart' | 'orders' | 'admin') => {
+    if (typeof window === 'undefined') return;
+    const token = ++historyActionTokenRef.current;
+    queueMicrotask(() => {
+      if (
+        historyActionTokenRef.current === token &&
+        window.history.state?.auraOverlay === expectedOverlay
+      ) {
+        window.history.back();
+      }
+    });
+  };
+
+  const setActiveProduct = (product: Product | null) => {
+    if (product) {
+      historyActionTokenRef.current += 1;
+      setRequestedProductId(product.id);
+      if (typeof window !== 'undefined') {
+        const productUrl = buildProductRelativeUrl(product.id);
+        const currentOverlay = window.history.state?.auraOverlay;
+        const nextState = { auraOverlay: 'product', productId: product.id, auraSeeded: true };
+        if (currentOverlay === 'product' || currentOverlay === 'orders' || currentOverlay === 'cart') {
+          window.history.replaceState(nextState, '', productUrl);
+        } else {
+          window.history.pushState(nextState, '', productUrl);
+        }
+      }
+      return;
+    }
+
+    setRequestedProductId(null);
     if (typeof window !== 'undefined') {
-      if (open) {
-        window.history.replaceState(null, '', '#admin');
-        window.scrollTo({ top: 0, behavior: 'smooth' });
-      } else if (window.location.hash === '#admin') {
-        window.history.replaceState(null, '', window.location.pathname + window.location.search);
-        window.scrollTo({ top: 0, behavior: 'smooth' });
+      if (window.history.state?.auraOverlay === 'product') {
+        scheduleOverlayBack('product');
+      } else if (new URLSearchParams(window.location.search).has('product')) {
+        historyActionTokenRef.current += 1;
+        window.history.replaceState(null, '', buildCleanStorefrontUrl(window.location.hash));
       }
     }
   };
 
-  useEffect(() => {
-    const onHashChange = () => {
-      setIsAdminViewState(window.location.hash === '#admin');
-    };
-    window.addEventListener('hashchange', onHashChange);
-    return () => window.removeEventListener('hashchange', onHashChange);
-  }, []);
+  const setIsCartOpen = (open: boolean) => {
+    if (open) {
+      historyActionTokenRef.current += 1;
+      setIsCartOpenState(true);
+      if (typeof window !== 'undefined' && window.history.state?.auraOverlay !== 'cart') {
+        const cleanUrl = buildCleanStorefrontUrl(window.location.hash);
+        const currentOverlay = window.history.state?.auraOverlay;
+        if (currentOverlay === 'orders' || currentOverlay === 'product') {
+          window.history.replaceState({ auraOverlay: 'cart' }, '', cleanUrl);
+        } else {
+          window.history.pushState({ auraOverlay: 'cart' }, '', cleanUrl);
+        }
+      }
+      return;
+    }
+
+    setIsCartOpenState(false);
+    if (typeof window !== 'undefined' && window.history.state?.auraOverlay === 'cart') {
+      scheduleOverlayBack('cart');
+    }
+  };
+
+  const setIsOrdersOpen = (open: boolean) => {
+    if (open) {
+      historyActionTokenRef.current += 1;
+      setIsOrdersOpenState(true);
+      if (typeof window !== 'undefined' && window.history.state?.auraOverlay !== 'orders') {
+        const cleanUrl = buildCleanStorefrontUrl(window.location.hash);
+        const currentOverlay = window.history.state?.auraOverlay;
+        if (currentOverlay === 'cart' || currentOverlay === 'product') {
+          window.history.replaceState({ auraOverlay: 'orders' }, '', cleanUrl);
+        } else {
+          window.history.pushState({ auraOverlay: 'orders' }, '', cleanUrl);
+        }
+      }
+      return;
+    }
+
+    setIsOrdersOpenState(false);
+    if (typeof window !== 'undefined' && window.history.state?.auraOverlay === 'orders') {
+      scheduleOverlayBack('orders');
+    }
+  };
+
+  const setIsAdminView = (open: boolean) => {
+    if (open) {
+      historyActionTokenRef.current += 1;
+      setIsAdminViewState(true);
+      if (typeof window !== 'undefined') {
+        const adminUrl = buildCleanStorefrontUrl('#admin');
+        if (window.history.state?.auraOverlay === 'admin') {
+          window.history.replaceState({ auraOverlay: 'admin' }, '', adminUrl);
+        } else {
+          window.history.pushState({ auraOverlay: 'admin' }, '', adminUrl);
+        }
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      }
+      return;
+    }
+
+    setIsAdminViewState(false);
+    if (typeof window !== 'undefined') {
+      if (window.history.state?.auraOverlay === 'admin') {
+        scheduleOverlayBack('admin');
+      } else if (window.location.hash === '#admin') {
+        historyActionTokenRef.current += 1;
+        window.history.replaceState(null, '', buildCleanStorefrontUrl());
+      }
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+  };
 
   const showToast = (msg: string) => {
     setToastMessage(msg);
+  };
+
+  const shareProduct = async (product: Product): Promise<'shared' | 'copied'> => {
+    const shareUrl = getProductShareUrl(product.id);
+    const priceText = `₹${product.price.toLocaleString('en-IN')}`;
+    const shareText = `${product.title} (${priceText}) — ${STORE_NAME}`;
+    const isTouchMobile =
+      typeof window !== 'undefined' &&
+      (window.matchMedia?.('(pointer: coarse)').matches || window.innerWidth < 768);
+
+    if (
+      isTouchMobile &&
+      typeof navigator !== 'undefined' &&
+      typeof navigator.share === 'function'
+    ) {
+      try {
+        await navigator.share({
+          title: product.title,
+          text: shareText,
+          url: shareUrl,
+        });
+        showToast('Product link shared.');
+        return 'shared';
+      } catch (err) {
+        if (err instanceof DOMException && err.name === 'AbortError') {
+          return 'shared';
+        }
+      }
+    }
+
+    try {
+      await navigator.clipboard.writeText(shareUrl);
+      showToast('Unique product link copied — ready to share.');
+      return 'copied';
+    } catch {
+      showToast(`Product link: ${shareUrl}`);
+      return 'copied';
+    }
   };
 
   useEffect(() => {
@@ -327,6 +527,18 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     () => allProducts.filter((p) => p.active),
     [allProducts]
   );
+
+  const activeProduct = useMemo(() => {
+    if (!requestedProductId) return null;
+    return allProducts.find((p) => p.id === requestedProductId) ?? null;
+  }, [allProducts, requestedProductId]);
+
+  useEffect(() => {
+    if (typeof document === 'undefined') return;
+    document.title = activeProduct
+      ? `${activeProduct.title} — ${STORE_NAME}`
+      : `${STORE_NAME} — Handcrafted Purses & Leather Goods`;
+  }, [activeProduct]);
 
   const firestoreProductIds = useMemo(
     () => Object.keys(firestoreProducts),
@@ -1379,6 +1591,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         setIsAdminView,
         activeProduct,
         setActiveProduct,
+        shareProduct,
         isCartOpen,
         setIsCartOpen,
         isOrdersOpen,

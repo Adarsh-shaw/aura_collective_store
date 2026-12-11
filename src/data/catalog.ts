@@ -120,6 +120,24 @@ export const INITIAL_CATALOG: Product[] = [
     tag: 'Dispatch: 1 Day',
     active: true,
   },
+  {
+    id: 'women-two-tone-tote-scarf-bow',
+    title: 'Women Two-Tone Tote Handbag with Front Pocket & Stylish Scarf Bow',
+    collection: 'Structured',
+    category: 'Totes',
+    price: 1699,
+    originalPrice: 2299,
+    stock: 20,
+    description:
+      'Upgrade your everyday look with this elegant Cream & Brown Two-Tone Tote Handbag, featuring a textured finish, contrasting brown borders, sturdy dual shoulder handles, and an attractive decorative scarf bow. Its spacious single main compartment offers convenient storage for daily essentials—ideal for office, college, shopping, travel, casual outings, and everyday use. Material: Premium PU · Net Quantity: 1 Piece · Country of Origin: India.',
+    fabric: 'Premium PU · Cream & Brown Textured Two-Tone · 1 Compartment',
+    artisanNote:
+      'Sturdy dual shoulder handles with brushed gold buckles, contrasting brown trim, stylish decorative scarf bow, and 1 spacious main compartment. Net Quantity: 1 Piece · Origin: India.',
+    imageUrl: '/assets/aistudio/image_d6eaf8d3.png',
+    sizes: ['Free Size'],
+    tag: 'Cream & Brown · Free Size',
+    active: true,
+  },
 ];
 
 export const INITIAL_REVIEWS: Review[] = [];

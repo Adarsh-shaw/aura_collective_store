@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Check, Heart, Pencil, Ruler, Star, Trash2, X } from 'lucide-react';
+import { Check, Copy, Heart, Pencil, Ruler, Share2, Star, Trash2, X } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
-import { useStore } from '../context/StoreContext';
+import { getProductShareUrl, useStore } from '../context/StoreContext';
 import { useViewport } from '../hooks/useViewport';
 import { BLUEPRINT_LIMITS } from '../types/store';
 import { SafeImage } from './SafeImage';
@@ -11,6 +11,7 @@ export function ProductModal() {
   const {
     activeProduct,
     setActiveProduct,
+    shareProduct,
     addToCart,
     toggleWishlist,
     isInWishlist,
@@ -22,7 +23,10 @@ export function ProductModal() {
     isAdmin,
     profile,
     saveCustomMeasurements,
+    showToast,
   } = useStore();
+
+  const [linkCopied, setLinkCopied] = useState(false);
 
   const [selectedSize, setSelectedSize] = useState('Medium');
   const [customNotes, setCustomNotes] = useState('');
@@ -49,7 +53,19 @@ export function ProductModal() {
     setCustomNotes(profile?.savedMeasurements || '');
     setReviewError(null);
     setEditingReviewId(null);
+    setLinkCopied(false);
   }, [activeProduct, profile?.savedMeasurements]);
+
+  useEffect(() => {
+    if (!activeProduct) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setActiveProduct(null);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [activeProduct, setActiveProduct]);
 
   const productReviews = useMemo(() => {
     if (!activeProduct) return [];
@@ -118,9 +134,33 @@ export function ProductModal() {
     }
   };
 
+  const shareUrl = getProductShareUrl(activeProduct.id);
+
+  const handleShareClick = async () => {
+    await shareProduct(activeProduct);
+    setLinkCopied(true);
+    window.setTimeout(() => setLinkCopied(false), 2000);
+  };
+
+  const handleCopyUrlOnly = async () => {
+    try {
+      await navigator.clipboard.writeText(shareUrl);
+      setLinkCopied(true);
+      showToast('Unique product link copied.');
+      window.setTimeout(() => setLinkCopied(false), 2000);
+    } catch {
+      showToast(`Product link: ${shareUrl}`);
+    }
+  };
+
   return (
     <AnimatePresence>
       <div
+        onClick={(e) => {
+          if (e.target === e.currentTarget) {
+            setActiveProduct(null);
+          }
+        }}
         className={`fixed inset-0 z-50 flex items-center justify-center bg-black/55 backdrop-blur-xs ${
           isMobile ? 'p-0' : 'p-4 sm:p-6'
         }`}
@@ -143,14 +183,34 @@ export function ProductModal() {
             <span className="md:hidden text-xs font-semibold uppercase tracking-[0.12em] text-stone-500 dark:text-stone-400 truncate">
               {activeProduct.collection} · {activeProduct.category}
             </span>
-            <button
-              type="button"
-              onClick={() => setActiveProduct(null)}
-              aria-label="Close product details"
-              className="p-2 rounded-md bg-white/95 dark:bg-[#1C1B19]/95 text-[#171614] dark:text-[#F2EFE9] border border-stone-200 dark:border-stone-800 shrink-0 cursor-pointer"
-            >
-              <X className="w-4 h-4" />
-            </button>
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => void handleShareClick()}
+                aria-label={`Share ${activeProduct.title}`}
+                className="inline-flex items-center gap-1.5 px-2.5 py-2 rounded-md bg-white/95 dark:bg-[#1C1B19]/95 text-[#171614] dark:text-[#F2EFE9] border border-stone-200 dark:border-stone-800 text-xs font-medium cursor-pointer"
+              >
+                {linkCopied ? (
+                  <>
+                    <Check className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+                    <span>Copied</span>
+                  </>
+                ) : (
+                  <>
+                    <Share2 className="w-3.5 h-3.5" />
+                    <span>Share</span>
+                  </>
+                )}
+              </button>
+              <button
+                type="button"
+                onClick={() => setActiveProduct(null)}
+                aria-label="Close product details"
+                className="p-2 rounded-md bg-white/95 dark:bg-[#1C1B19]/95 text-[#171614] dark:text-[#F2EFE9] border border-stone-200 dark:border-stone-800 shrink-0 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-12 gap-5 sm:gap-6 px-4 pb-6 pt-4 sm:px-8 sm:pb-8 sm:pt-2">
@@ -342,28 +402,67 @@ export function ProductModal() {
                 </div>
               </div>
 
-              {/* Primary Purchase Actions */}
-              <div className="flex items-center gap-3 pt-4 border-t border-stone-200 dark:border-stone-800">
-                <button
-                  type="button"
-                  onClick={() => void handleAddToBag()}
-                  disabled={activeProduct.stock <= 0}
-                  className="flex-1 py-3 px-5 rounded-md bg-[#9E3A2B] hover:bg-[#873022] dark:bg-[#D46A57] dark:hover:bg-[#c25b49] text-white dark:text-[#121211] text-sm font-semibold transition-colors disabled:opacity-40 cursor-pointer"
-                >
-                  {activeProduct.stock > 0 ? 'Add to Shopping Bag' : 'Currently Sold Out'}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => void toggleWishlist(activeProduct)}
-                  aria-label="Toggle wishlist"
-                  className="p-3 rounded-md border border-stone-200 dark:border-stone-700 text-[#171614] dark:text-[#F2EFE9] hover:border-stone-400 transition-colors cursor-pointer"
-                >
-                  <Heart
-                    className={`w-5 h-5 ${
-                      wished ? 'fill-[#9E3A2B] text-[#9E3A2B] dark:fill-[#D46A57] dark:text-[#D46A57]' : ''
-                    }`}
-                  />
-                </button>
+              {/* Primary Purchase Actions & Share Link */}
+              <div className="space-y-3 pt-4 border-t border-stone-200 dark:border-stone-800">
+                <div className="flex items-center gap-2.5 sm:gap-3">
+                  <button
+                    type="button"
+                    onClick={() => void handleAddToBag()}
+                    disabled={activeProduct.stock <= 0}
+                    className="flex-1 py-3 px-5 rounded-md bg-[#9E3A2B] hover:bg-[#873022] dark:bg-[#D46A57] dark:hover:bg-[#c25b49] text-white dark:text-[#121211] text-sm font-semibold transition-colors disabled:opacity-40 cursor-pointer"
+                  >
+                    {activeProduct.stock > 0 ? 'Add to Shopping Bag' : 'Currently Sold Out'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void handleShareClick()}
+                    aria-label="Share product link"
+                    title="Share unique product link"
+                    className="p-3 rounded-md border border-stone-200 dark:border-stone-700 text-[#171614] dark:text-[#F2EFE9] hover:border-stone-400 transition-colors cursor-pointer"
+                  >
+                    {linkCopied ? (
+                      <Check className="w-5 h-5 text-emerald-600 dark:text-emerald-400" />
+                    ) : (
+                      <Share2 className="w-5 h-5" />
+                    )}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void toggleWishlist(activeProduct)}
+                    aria-label="Toggle wishlist"
+                    className="p-3 rounded-md border border-stone-200 dark:border-stone-700 text-[#171614] dark:text-[#F2EFE9] hover:border-stone-400 transition-colors cursor-pointer"
+                  >
+                    <Heart
+                      className={`w-5 h-5 ${
+                        wished ? 'fill-[#9E3A2B] text-[#9E3A2B] dark:fill-[#D46A57] dark:text-[#D46A57]' : ''
+                      }`}
+                    />
+                  </button>
+                </div>
+
+                {/* Direct Unique Product Link */}
+                <div className="flex items-center gap-2 px-3 py-2 rounded-md bg-white dark:bg-[#1C1B19] border border-stone-200/80 dark:border-stone-800/80">
+                  <span className="font-mono-tabular text-[11px] text-stone-500 dark:text-stone-400 truncate flex-1 select-all">
+                    {shareUrl}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => void handleCopyUrlOnly()}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded text-[11px] font-semibold text-[#9E3A2B] dark:text-[#D46A57] hover:bg-[#9E3A2B]/10 dark:hover:bg-[#D46A57]/15 shrink-0 cursor-pointer"
+                  >
+                    {linkCopied ? (
+                      <>
+                        <Check className="w-3 h-3" />
+                        <span>Copied</span>
+                      </>
+                    ) : (
+                      <>
+                        <Copy className="w-3 h-3" />
+                        <span>Copy Link</span>
+                      </>
+                    )}
+                  </button>
+                </div>
               </div>
             </div>
           </div>
