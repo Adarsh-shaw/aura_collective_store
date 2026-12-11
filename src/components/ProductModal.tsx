@@ -1,10 +1,10 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Check, Copy, Heart, Pencil, Ruler, Share2, Star, Trash2, X } from 'lucide-react';
+import { Check, Copy, Heart, Maximize2, Pencil, Ruler, Share2, Star, Trash2, X } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
 import { getProductShareUrl, useStore } from '../context/StoreContext';
 import { useViewport } from '../hooks/useViewport';
 import { BLUEPRINT_LIMITS } from '../types/store';
-import { SafeImage } from './SafeImage';
+import { SafeImage, type ImageDimensions } from './SafeImage';
 
 export function ProductModal() {
   const { isMobile } = useViewport();
@@ -27,6 +27,8 @@ export function ProductModal() {
   } = useStore();
 
   const [linkCopied, setLinkCopied] = useState(false);
+  const [imageDims, setImageDims] = useState<ImageDimensions | null>(null);
+  const [isImageZoomed, setIsImageZoomed] = useState(false);
 
   const [selectedSize, setSelectedSize] = useState('Medium');
   const [customNotes, setCustomNotes] = useState('');
@@ -50,6 +52,8 @@ export function ProductModal() {
       : activeProduct.sizes[0];
     setSelectedSize(defaultSz);
     setSelectedImageIndex(0);
+    setImageDims(null);
+    setIsImageZoomed(false);
     setCustomNotes(profile?.savedMeasurements || '');
     setReviewError(null);
     setEditingReviewId(null);
@@ -57,15 +61,23 @@ export function ProductModal() {
   }, [activeProduct, profile?.savedMeasurements]);
 
   useEffect(() => {
+    setImageDims(null);
+  }, [selectedImageIndex]);
+
+  useEffect(() => {
     if (!activeProduct) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
-        setActiveProduct(null);
+        if (isImageZoomed) {
+          setIsImageZoomed(false);
+        } else {
+          setActiveProduct(null);
+        }
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [activeProduct, setActiveProduct]);
+  }, [activeProduct, isImageZoomed, setActiveProduct]);
 
   const productReviews = useMemo(() => {
     if (!activeProduct) return [];
@@ -176,7 +188,7 @@ export function ProductModal() {
           className={`relative w-full bg-[#FAF9F6] dark:bg-[#121211] border-stone-200 dark:border-stone-800 overflow-y-auto shadow-2xl ${
             isMobile
               ? 'h-dvh rounded-none border-0'
-              : 'max-h-[90dvh] max-w-4xl rounded-xl border'
+              : 'max-h-[92dvh] max-w-5xl rounded-xl border'
           }`}
         >
           <div className="sticky top-0 z-20 flex items-center justify-between gap-3 px-4 sm:px-6 py-3 bg-[#FAF9F6]/95 dark:bg-[#121211]/95 backdrop-blur-md border-b border-stone-200/70 dark:border-stone-800/70 md:border-b-0 md:bg-transparent md:dark:bg-transparent md:backdrop-blur-none md:justify-end md:pb-0 md:pt-4">
@@ -229,12 +241,29 @@ export function ProductModal() {
                 const currentImage = gallery[selectedImageIndex] || activeProduct.imageUrl;
                 return (
                   <>
-                    <div className="aspect-[4/3] rounded-lg overflow-hidden bg-stone-100 dark:bg-stone-900 border border-stone-200/80 dark:border-stone-800/80">
+                    <div
+                      className="relative w-full rounded-lg overflow-hidden bg-stone-100/80 dark:bg-stone-900/80 border border-stone-200/80 dark:border-stone-800/80 flex items-center justify-center"
+                      style={{
+                        aspectRatio: imageDims ? `${imageDims.width} / ${imageDims.height}` : undefined,
+                        maxHeight: isMobile ? '68dvh' : '74dvh',
+                      }}
+                    >
                       <SafeImage
                         src={currentImage}
                         alt={activeProduct.title}
-                        className="w-full h-full object-cover"
+                        onDimensionsDetected={setImageDims}
+                        onClick={() => setIsImageZoomed(true)}
+                        className="w-full h-full max-h-[68dvh] md:max-h-[74dvh] object-contain cursor-zoom-in"
                       />
+                      <button
+                        type="button"
+                        onClick={() => setIsImageZoomed(true)}
+                        aria-label="View full screen image"
+                        title="Expand image"
+                        className="absolute bottom-2.5 right-2.5 p-2 rounded-md bg-black/55 text-white hover:bg-black/75 transition-colors backdrop-blur-xs cursor-pointer"
+                      >
+                        <Maximize2 className="w-3.5 h-3.5" />
+                      </button>
                     </div>
                     {gallery.length > 1 && (
                       <div className="mt-3 flex items-center gap-2.5 overflow-x-auto pb-1">
@@ -704,6 +733,48 @@ export function ProductModal() {
           </div>
         </motion.div>
       </div>
+
+      {/* Full-Screen Uncropped Image Lightbox */}
+      {isImageZoomed && (() => {
+        const variants =
+          activeProduct.variants && activeProduct.variants.length > 0
+            ? activeProduct.variants
+            : null;
+        const gallery = variants
+          ? variants.map((v) => v.imageUrl)
+          : activeProduct.galleryImages && activeProduct.galleryImages.length > 0
+          ? activeProduct.galleryImages
+          : [activeProduct.imageUrl];
+        const currentImage = gallery[selectedImageIndex] || activeProduct.imageUrl;
+        return (
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label={`${activeProduct.title} full image`}
+            onClick={() => setIsImageZoomed(false)}
+            className="fixed inset-0 z-[60] bg-black/92 backdrop-blur-sm flex items-center justify-center p-3 sm:p-6"
+          >
+            <button
+              type="button"
+              onClick={() => setIsImageZoomed(false)}
+              aria-label="Close full image view"
+              className="absolute top-4 right-4 z-10 p-2.5 rounded-md bg-white/15 hover:bg-white/25 text-white border border-white/20 cursor-pointer"
+            >
+              <X className="w-5 h-5" />
+            </button>
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="flex items-center justify-center max-w-full max-h-[92dvh]"
+            >
+              <SafeImage
+                src={currentImage}
+                alt={activeProduct.title}
+                className="max-w-full max-h-[92dvh] w-auto h-auto object-contain rounded-lg shadow-2xl"
+              />
+            </div>
+          </div>
+        );
+      })()}
     </AnimatePresence>
   );
 }

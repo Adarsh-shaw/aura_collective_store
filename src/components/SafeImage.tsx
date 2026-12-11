@@ -1,12 +1,19 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Sparkles } from 'lucide-react';
 import { getImageCandidateUrls } from '../lib/imageUrl';
+
+export interface ImageDimensions {
+  width: number;
+  height: number;
+}
 
 interface SafeImageProps {
   src: string;
   alt: string;
   className?: string;
   loading?: 'lazy' | 'eager';
+  onDimensionsDetected?: (dims: ImageDimensions) => void;
+  onClick?: () => void;
 }
 
 export function SafeImage({
@@ -14,15 +21,34 @@ export function SafeImage({
   alt,
   className = 'w-full h-full object-cover',
   loading = 'eager',
+  onDimensionsDetected,
+  onClick,
 }: SafeImageProps) {
   const candidates = useMemo(() => getImageCandidateUrls(src), [src]);
   const [attemptIndex, setAttemptIndex] = useState(0);
+  const imgRef = useRef<HTMLImageElement | null>(null);
 
   useEffect(() => {
     setAttemptIndex(0);
   }, [src]);
 
   const activeSrc = candidates[attemptIndex];
+
+  const reportDimensions = (img: HTMLImageElement | null) => {
+    if (!img || !onDimensionsDetected) return;
+    if (img.naturalWidth > 0 && img.naturalHeight > 0) {
+      onDimensionsDetected({
+        width: img.naturalWidth,
+        height: img.naturalHeight,
+      });
+    }
+  };
+
+  useEffect(() => {
+    if (imgRef.current?.complete && imgRef.current.naturalWidth > 0) {
+      reportDimensions(imgRef.current);
+    }
+  }, [activeSrc]);
 
   if (!activeSrc) {
     return (
@@ -41,11 +67,14 @@ export function SafeImage({
 
   return (
     <img
+      ref={imgRef}
       src={activeSrc}
       alt={alt}
       loading={loading}
       referrerPolicy="no-referrer"
+      onLoad={(e) => reportDimensions(e.currentTarget)}
       onError={() => setAttemptIndex((prev) => prev + 1)}
+      onClick={onClick}
       className={className}
     />
   );
