@@ -47,6 +47,10 @@ export const INITIAL_CATALOG: Product[] = [
     artisanNote:
       'Net Quantity (N): 1 · Pattern: Printed · Free Size (16 in L × 10 in W × 16 in H) · Dispatch: 2 Days.',
     imageUrl: '/assets/aistudio/image_36d08c50.png',
+    galleryImages: [
+      '/assets/aistudio/image_36d08c50.png',
+      '/assets/aistudio/image_ca8c4c00.png',
+    ],
     sizes: ['Free Size (16×10×16 in)'],
     tag: 'Dispatch: 2 Days',
     active: true,
@@ -137,6 +141,28 @@ export const INITIAL_CATALOG: Product[] = [
     imageUrl: '/assets/aistudio/image_d6eaf8d3.png',
     sizes: ['Free Size'],
     tag: 'Cream & Brown · Free Size',
+    active: true,
+  },
+  {
+    id: 'maroon-cotton-handbag',
+    title: 'Maroon Cotton Handbag',
+    collection: 'Woven',
+    category: 'Totes',
+    price: 1499,
+    originalPrice: 1899,
+    stock: 20,
+    description:
+      'Where elegance meets everyday style! Upgrade your daily look with this Maroon Cotton Handbag, designed with a stylish self-design peacock motif, woven herringbone trim, 2 spacious zip compartments, and comfortable double handles. Lightweight and versatile for shopping, college, office, and casual outings.',
+    fabric: 'Premium Maroon Cotton Fabric · Self-Design · 2 Zip Compartments',
+    artisanNote:
+      'Stylish maroon self-design cotton weave with contrast herringbone trim, comfortable double handles, and 2 spacious zip-closure compartments.',
+    imageUrl: '/assets/aistudio/image_d3adbd27.png',
+    galleryImages: [
+      '/assets/aistudio/image_d3adbd27.png',
+      '/assets/aistudio/image_50931cca.png',
+    ],
+    sizes: ['Free Size'],
+    tag: '2 Zip Compartments',
     active: true,
   },
 ];
