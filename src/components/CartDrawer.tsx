@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import {
   CheckCircle2,
   Copy,
+  Download,
   ExternalLink,
   ImagePlus,
   Minus,
@@ -78,17 +79,54 @@ export function CartDrawer() {
   const finalTotal = cart.length === 0 ? 0 : Math.max(1, discountedSubtotal + shippingAmount);
   const freeShippingRemaining = Math.max(0, 1999 - discountedSubtotal);
 
-  const upiLink = useMemo(() => {
+  const upiQuery = useMemo(() => {
     if (finalTotal <= 0) return '';
-    const params = new URLSearchParams({
-      pa: STORE_UPI_ID,
-      pn: STORE_NAME,
-      am: finalTotal.toFixed(2),
-      cu: 'INR',
-      tn: 'Aura Collective Store Order',
-    });
-    return `upi://pay?${params.toString()}`;
+    return [
+      `pa=${encodeURIComponent(STORE_UPI_ID)}`,
+      `pn=${encodeURIComponent(STORE_NAME)}`,
+      `am=${encodeURIComponent(finalTotal.toFixed(2))}`,
+      'cu=INR',
+      `tn=${encodeURIComponent('Aura Collective Order')}`,
+    ].join('&');
   }, [finalTotal]);
+
+  const upiLink = useMemo(() => (upiQuery ? `upi://pay?${upiQuery}` : ''), [upiQuery]);
+
+  const isAndroid =
+    typeof navigator !== 'undefined' && /Android/i.test(navigator.userAgent);
+  const isInIframe =
+    typeof window !== 'undefined' &&
+    (() => {
+      try {
+        return window.self !== window.top;
+      } catch {
+        return true;
+      }
+    })();
+
+  const upiAppLinks = useMemo(() => {
+    if (!upiQuery) return [];
+    return [
+      {
+        label: 'GPay',
+        href: isAndroid
+          ? `intent://pay?${upiQuery}#Intent;scheme=upi;package=com.google.android.apps.nbu.paisa.user;end`
+          : `tez://upi/pay?${upiQuery}`,
+      },
+      {
+        label: 'PhonePe',
+        href: isAndroid
+          ? `intent://pay?${upiQuery}#Intent;scheme=upi;package=com.phonepe.app;end`
+          : `phonepe://pay?${upiQuery}`,
+      },
+      {
+        label: 'Paytm',
+        href: isAndroid
+          ? `intent://pay?${upiQuery}#Intent;scheme=upi;package=net.one97.paytm;end`
+          : `paytmmp://pay?${upiQuery}`,
+      },
+    ];
+  }, [upiQuery, isAndroid]);
 
   useEffect(() => {
     let active = true;
@@ -146,13 +184,22 @@ export function CartDrawer() {
     setScreenshotPreviewUrl('');
   };
 
+  const handleCopyUpiId = async () => {
+    try {
+      await navigator.clipboard.writeText(STORE_UPI_ID);
+      showToast(`UPI ID (${STORE_UPI_ID}) copied.`);
+    } catch {
+      showToast(`Pay to UPI ID: ${STORE_UPI_ID}`);
+    }
+  };
+
   const handleCopyUpiLink = async () => {
     if (!upiLink) return;
     try {
       await navigator.clipboard.writeText(upiLink);
       showToast('Payment link copied to clipboard.');
     } catch {
-      showToast('Copy failed — use the UPI link or QR code shown.');
+      showToast('Copy failed — copy the UPI ID or save the QR code shown.');
     }
   };
 
@@ -579,27 +626,51 @@ export function CartDrawer() {
                         </span>
                       </div>
 
-                      <div className="text-[11px] text-stone-500 dark:text-stone-400 space-y-0.5">
-                        <p>
+                      <div className="flex items-center justify-between gap-2 text-[11px] text-stone-500 dark:text-stone-400">
+                        <p className="truncate">
                           Pay to:{' '}
                           <span className="font-mono-tabular font-medium text-[#171614] dark:text-[#F2EFE9]">
                             {STORE_UPI_ID}
                           </span>
                           {STORE_PAYMENT_PHONE ? ` (${STORE_PAYMENT_PHONE})` : ''}
                         </p>
+                        <button
+                          type="button"
+                          onClick={() => void handleCopyUpiId()}
+                          className="inline-flex items-center gap-1 font-semibold text-[#9E3A2B] dark:text-[#D46A57] hover:underline shrink-0 cursor-pointer"
+                        >
+                          <Copy className="w-3 h-3" />
+                          <span>Copy ID</span>
+                        </button>
                       </div>
 
                       {isMobile && !showQrOnMobile ? (
-                        <div className="space-y-2">
+                        <div className="space-y-2.5">
                           <a
                             href={upiLink}
+                            target={isInIframe ? '_blank' : undefined}
+                            rel={isInIframe ? 'noopener noreferrer' : undefined}
                             className="w-full py-2.5 px-4 rounded-md bg-[#171614] dark:bg-[#F2EFE9] text-white dark:text-[#171614] text-xs font-semibold flex items-center justify-center gap-2 hover:opacity-90 transition-opacity"
                           >
-                            <span>Pay ₹{finalTotal.toLocaleString('en-IN')} via UPI App</span>
+                            <span>Pay ₹{finalTotal.toLocaleString('en-IN')} via Any UPI App</span>
                             <ExternalLink className="w-3.5 h-3.5" />
                           </a>
 
-                          <div className="flex items-center justify-between gap-2">
+                          <div className="grid grid-cols-3 gap-2">
+                            {upiAppLinks.map((app) => (
+                              <a
+                                key={app.label}
+                                href={app.href}
+                                target={isInIframe ? '_blank' : undefined}
+                                rel={isInIframe ? 'noopener noreferrer' : undefined}
+                                className="py-2 px-2 rounded-md border border-stone-200 dark:border-stone-700 bg-[#FAF9F6] dark:bg-[#121211] text-[11px] font-semibold text-[#171614] dark:text-[#F2EFE9] text-center hover:border-[#9E3A2B] dark:hover:border-[#D46A57] transition-colors"
+                              >
+                                {app.label}
+                              </a>
+                            ))}
+                          </div>
+
+                          <div className="flex items-center justify-between gap-2 pt-0.5">
                             <button
                               type="button"
                               onClick={() => void handleCopyUpiLink()}
@@ -615,7 +686,7 @@ export function CartDrawer() {
                               className="inline-flex items-center gap-1 text-[11px] font-medium text-[#9E3A2B] dark:text-[#D46A57] hover:underline cursor-pointer"
                             >
                               <QrCode className="w-3 h-3" />
-                              <span>Show QR Instead</span>
+                              <span>Show / Save QR</span>
                             </button>
                           </div>
                         </div>
@@ -636,14 +707,24 @@ export function CartDrawer() {
                           )}
 
                           <p className="text-[11px] text-center text-stone-500 dark:text-stone-400">
-                            Scan with GPay, PhonePe, Paytm, or BHIM to pay{' '}
+                            Scan or upload QR in GPay, PhonePe, Paytm, or BHIM to pay{' '}
                             <span className="font-mono-tabular font-semibold text-[#171614] dark:text-[#F2EFE9]">
                               ₹{finalTotal.toLocaleString('en-IN')}
                             </span>{' '}
                             (₹20 discount already deducted).
                           </p>
 
-                          <div className="flex items-center gap-3">
+                          <div className="flex flex-wrap items-center justify-center gap-3">
+                            {qrDataUrl && (
+                              <a
+                                href={qrDataUrl}
+                                download={`aura-upi-qr-${Math.round(finalTotal)}.png`}
+                                className="inline-flex items-center gap-1 text-[11px] font-medium text-[#171614] dark:text-[#F2EFE9] hover:underline"
+                              >
+                                <Download className="w-3 h-3" />
+                                <span>Save QR Image</span>
+                              </a>
+                            )}
                             <button
                               type="button"
                               onClick={() => void handleCopyUpiLink()}
@@ -659,7 +740,7 @@ export function CartDrawer() {
                                 className="inline-flex items-center gap-1 text-[11px] font-medium text-[#9E3A2B] dark:text-[#D46A57] hover:underline cursor-pointer"
                               >
                                 <Smartphone className="w-3 h-3" />
-                                <span>Use Mobile Link</span>
+                                <span>Use UPI App Buttons</span>
                               </button>
                             )}
                           </div>
