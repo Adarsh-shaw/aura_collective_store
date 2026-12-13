@@ -55,6 +55,7 @@ export interface Product {
   artisanNote: string;
   imageUrl: string;
   galleryImages?: string[];
+  videoUrl?: string;
   variants?: ProductVariant[];
   sizes: string[];
   tag?: string;

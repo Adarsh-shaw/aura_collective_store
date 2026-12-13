@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Check, Copy, Heart, Maximize2, Pencil, Ruler, Share2, Star, Trash2, X } from 'lucide-react';
+import { Check, Copy, Heart, Maximize2, Pencil, Play, Ruler, Share2, Star, Trash2, X } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
 import { getProductShareUrl, useStore } from '../context/StoreContext';
 import { useViewport } from '../hooks/useViewport';
@@ -10,6 +10,7 @@ export function ProductModal() {
   const { isMobile } = useViewport();
   const {
     activeProduct,
+    preferredProductMedia,
     setActiveProduct,
     shareProduct,
     addToCart,
@@ -28,6 +29,8 @@ export function ProductModal() {
 
   const [linkCopied, setLinkCopied] = useState(false);
   const [imageDims, setImageDims] = useState<ImageDimensions | null>(null);
+  const [videoDims, setVideoDims] = useState<ImageDimensions | null>(null);
+  const [showVideo, setShowVideo] = useState(false);
   const [isImageZoomed, setIsImageZoomed] = useState(false);
 
   const [selectedSize, setSelectedSize] = useState('Medium');
@@ -53,12 +56,14 @@ export function ProductModal() {
     setSelectedSize(defaultSz);
     setSelectedImageIndex(0);
     setImageDims(null);
+    setVideoDims(null);
+    setShowVideo(preferredProductMedia === 'video' && Boolean(activeProduct.videoUrl));
     setIsImageZoomed(false);
     setCustomNotes(profile?.savedMeasurements || '');
     setReviewError(null);
     setEditingReviewId(null);
     setLinkCopied(false);
-  }, [activeProduct, profile?.savedMeasurements]);
+  }, [activeProduct, preferredProductMedia, profile?.savedMeasurements]);
 
   useEffect(() => {
     setImageDims(null);
@@ -239,42 +244,69 @@ export function ProductModal() {
                   ? activeProduct.galleryImages
                   : [activeProduct.imageUrl];
                 const currentImage = gallery[selectedImageIndex] || activeProduct.imageUrl;
+                const hasVideo = Boolean(activeProduct.videoUrl);
+                const activeDims = showVideo && hasVideo ? videoDims : imageDims;
                 return (
                   <>
                     <div
                       className="relative w-full rounded-lg overflow-hidden bg-stone-100/80 dark:bg-stone-900/80 border border-stone-200/80 dark:border-stone-800/80 flex items-center justify-center"
                       style={{
-                        aspectRatio: imageDims ? `${imageDims.width} / ${imageDims.height}` : undefined,
+                        aspectRatio: activeDims ? `${activeDims.width} / ${activeDims.height}` : undefined,
                         maxHeight: isMobile ? '68dvh' : '74dvh',
                       }}
                     >
-                      <SafeImage
-                        src={currentImage}
-                        alt={activeProduct.title}
-                        onDimensionsDetected={setImageDims}
-                        onClick={() => setIsImageZoomed(true)}
-                        className="w-full h-full max-h-[68dvh] md:max-h-[74dvh] object-contain cursor-zoom-in"
-                      />
+                      {showVideo && activeProduct.videoUrl ? (
+                        <video
+                          key={activeProduct.videoUrl}
+                          src={activeProduct.videoUrl}
+                          poster={currentImage}
+                          controls
+                          autoPlay
+                          muted
+                          loop
+                          playsInline
+                          preload="metadata"
+                          onLoadedMetadata={(e) => {
+                            const vid = e.currentTarget;
+                            if (vid.videoWidth > 0 && vid.videoHeight > 0) {
+                              setVideoDims({
+                                width: vid.videoWidth,
+                                height: vid.videoHeight,
+                              });
+                            }
+                          }}
+                          className="w-full h-full max-h-[68dvh] md:max-h-[74dvh] object-contain bg-black"
+                        />
+                      ) : (
+                        <SafeImage
+                          src={currentImage}
+                          alt={activeProduct.title}
+                          onDimensionsDetected={setImageDims}
+                          onClick={() => setIsImageZoomed(true)}
+                          className="w-full h-full max-h-[68dvh] md:max-h-[74dvh] object-contain cursor-zoom-in"
+                        />
+                      )}
                       <button
                         type="button"
                         onClick={() => setIsImageZoomed(true)}
-                        aria-label="View full screen image"
-                        title="Expand image"
-                        className="absolute bottom-2.5 right-2.5 p-2 rounded-md bg-black/55 text-white hover:bg-black/75 transition-colors backdrop-blur-xs cursor-pointer"
+                        aria-label={showVideo ? 'View full screen video' : 'View full screen image'}
+                        title={showVideo ? 'Expand video' : 'Expand image'}
+                        className="absolute top-2.5 right-2.5 p-2 rounded-md bg-black/55 text-white hover:bg-black/75 transition-colors backdrop-blur-xs cursor-pointer"
                       >
                         <Maximize2 className="w-3.5 h-3.5" />
                       </button>
                     </div>
-                    {gallery.length > 1 && (
+                    {(gallery.length > 1 || hasVideo) && (
                       <div className="mt-3 flex items-center gap-2.5 overflow-x-auto pb-1">
                         {gallery.map((imgUrl, idx) => {
-                          const isSelected = idx === selectedImageIndex;
+                          const isSelected = !showVideo && idx === selectedImageIndex;
                           const variantLabel = variants?.[idx]?.label;
                           return (
                             <button
                               key={`${imgUrl}-${idx}`}
                               type="button"
                               onClick={() => {
+                                setShowVideo(false);
                                 setSelectedImageIndex(idx);
                                 if (variantLabel) {
                                   setSelectedSize(variantLabel);
@@ -300,6 +332,29 @@ export function ProductModal() {
                             </button>
                           );
                         })}
+
+                        {hasVideo && (
+                          <button
+                            type="button"
+                            onClick={() => setShowVideo(true)}
+                            aria-label={`Play product video for ${activeProduct.title}`}
+                            className={`relative w-16 h-16 rounded-md overflow-hidden border-2 shrink-0 transition-all cursor-pointer ${
+                              showVideo
+                                ? 'border-[#9E3A2B] dark:border-[#D46A57] ring-2 ring-[#9E3A2B]/25 dark:ring-[#D46A57]/25'
+                                : 'border-stone-200 dark:border-stone-800 opacity-85 hover:opacity-100'
+                            }`}
+                          >
+                            <SafeImage
+                              src={activeProduct.imageUrl}
+                              alt={`${activeProduct.title} video preview`}
+                              className="w-full h-full object-cover brightness-75"
+                            />
+                            <span className="absolute inset-0 flex flex-col items-center justify-center bg-black/35 text-white gap-0.5">
+                              <Play className="w-4 h-4 fill-current" />
+                              <span className="text-[10px] font-semibold leading-none">Video</span>
+                            </span>
+                          </button>
+                        )}
                       </div>
                     )}
                   </>
@@ -766,11 +821,23 @@ export function ProductModal() {
               onClick={(e) => e.stopPropagation()}
               className="flex items-center justify-center max-w-full max-h-[92dvh]"
             >
-              <SafeImage
-                src={currentImage}
-                alt={activeProduct.title}
-                className="max-w-full max-h-[92dvh] w-auto h-auto object-contain rounded-lg shadow-2xl"
-              />
+              {showVideo && activeProduct.videoUrl ? (
+                <video
+                  src={activeProduct.videoUrl}
+                  poster={currentImage}
+                  controls
+                  autoPlay
+                  playsInline
+                  loop
+                  className="max-w-full max-h-[92dvh] w-auto h-auto object-contain rounded-lg shadow-2xl bg-black"
+                />
+              ) : (
+                <SafeImage
+                  src={currentImage}
+                  alt={activeProduct.title}
+                  className="max-w-full max-h-[92dvh] w-auto h-auto object-contain rounded-lg shadow-2xl"
+                />
+              )}
             </div>
           </div>
         );

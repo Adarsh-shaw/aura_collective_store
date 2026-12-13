@@ -134,7 +134,8 @@ interface StoreContextValue {
   isAdminView: boolean;
   setIsAdminView: (open: boolean) => void;
   activeProduct: Product | null;
-  setActiveProduct: (product: Product | null) => void;
+  preferredProductMedia: 'image' | 'video';
+  setActiveProduct: (product: Product | null, media?: 'image' | 'video') => void;
   shareProduct: (product: Product) => Promise<'shared' | 'copied'>;
   isCartOpen: boolean;
   setIsCartOpen: (open: boolean) => void;
@@ -252,6 +253,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     if (typeof window === 'undefined') return null;
     return new URLSearchParams(window.location.search).get('product');
   });
+  const [preferredProductMedia, setPreferredProductMedia] = useState<'image' | 'video'>('image');
   const [isCartOpen, setIsCartOpenState] = useState(false);
   const [isOrdersOpen, setIsOrdersOpenState] = useState(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
@@ -310,9 +312,10 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     });
   };
 
-  const setActiveProduct = (product: Product | null) => {
+  const setActiveProduct = (product: Product | null, media: 'image' | 'video' = 'image') => {
     if (product) {
       historyActionTokenRef.current += 1;
+      setPreferredProductMedia(media === 'video' && product.videoUrl ? 'video' : 'image');
       setRequestedProductId(product.id);
       if (typeof window !== 'undefined') {
         const productUrl = buildProductRelativeUrl(product.id);
@@ -327,6 +330,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       return;
     }
 
+    setPreferredProductMedia('image');
     setRequestedProductId(null);
     if (typeof window !== 'undefined') {
       if (window.history.state?.auraOverlay === 'product') {
@@ -529,6 +533,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
             ? localMatch.imageUrl
             : fp.imageUrl,
         galleryImages: fp.galleryImages ?? localMatch?.galleryImages,
+        videoUrl: fp.videoUrl ?? localMatch?.videoUrl,
         variants: fp.variants ?? localMatch?.variants,
       });
     }
@@ -1629,6 +1634,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         isAdminView,
         setIsAdminView,
         activeProduct,
+        preferredProductMedia,
         setActiveProduct,
         shareProduct,
         isCartOpen,

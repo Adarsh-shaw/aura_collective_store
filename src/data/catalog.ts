@@ -165,6 +165,25 @@ export const INITIAL_CATALOG: Product[] = [
     tag: '2 Zip Compartments',
     active: true,
   },
+  {
+    id: 'womens-sling-bag-pearl-chain',
+    title: "Women's Sling Bag",
+    collection: 'Minimalist',
+    category: 'Crossbody',
+    price: 1399,
+    originalPrice: 1799,
+    stock: 20,
+    description:
+      "Style that moves with you! Complete your everyday look with this trendy Women's Sling Bag. Lightweight, stylish, and practical—crafted with an elegant solid pleated design, lightweight PU finish, stylish pearl & tassel-inspired detailing, secure zipper pocket, and adjustable shoulder strap. Perfect for shopping, college, travel, and casual outings. Medium Size: 10 × 4 × 7 inches.",
+    fabric: 'Lightweight PU Material · Elegant Solid Design · Secure Zip',
+    artisanNote:
+      'Medium Size (10 × 4 × 7 inches) · Pearl accent with gold chain links, secure zipper pocket, and adjustable shoulder strap.',
+    imageUrl: '/assets/aistudio/image_ad3f2da5.png',
+    videoUrl: '/assets/aistudio/Recording_2026-12-14_012540_98e92518.mp4',
+    sizes: ['Medium (10×4×7 in)'],
+    tag: 'Includes Video · Medium',
+    active: true,
+  },
 ];
 
 export const INITIAL_REVIEWS: Review[] = [];

@@ -1,5 +1,5 @@
 import { useMemo, useState, type RefObject } from 'react';
-import { Check, Heart, Search, Share2, SlidersHorizontal, Star, X } from 'lucide-react';
+import { Check, Heart, Play, Search, Share2, SlidersHorizontal, Star, X } from 'lucide-react';
 import { motion } from 'motion/react';
 import { useStore } from '../context/StoreContext';
 import { CATEGORIES_LIST, COLLECTIONS_LIST } from '../data/catalog';
@@ -232,6 +232,21 @@ export function CatalogSection({ searchInputRef }: CatalogSectionProps) {
                       className="w-full h-full object-cover object-center transition-transform duration-300 group-hover:scale-[1.03]"
                     />
                   </button>
+
+                  {product.videoUrl && (
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setActiveProduct(product, 'video');
+                      }}
+                      aria-label={`Watch video for ${product.title}`}
+                      className="absolute bottom-2.5 left-2.5 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-black/70 hover:bg-black/85 text-white text-[11px] font-medium backdrop-blur-xs transition-colors cursor-pointer"
+                    >
+                      <Play className="w-3 h-3 fill-current" />
+                      <span>Watch Video</span>
+                    </button>
+                  )}
 
                   {gallery.length > 1 && (
                     <div
