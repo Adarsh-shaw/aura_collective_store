@@ -184,6 +184,92 @@ export const INITIAL_CATALOG: Product[] = [
     tag: 'Includes Video · Medium',
     active: true,
   },
+  {
+    id: 'designer-maroon-pink-handbag',
+    title: 'Designer Maroon & Pink Handbag for Women & Girls',
+    collection: 'Structured',
+    category: 'Crossbody',
+    price: 1599,
+    originalPrice: 2099,
+    stock: 20,
+    description:
+      'Elegance that completes your look! Upgrade your everyday style with this Designer Maroon & Pink Handbag for Women & Girls. Featuring a classy solid design, spacious interior, and 2 useful compartments, this stylish shoulder & sling bag is crafted in premium faux leather—perfect for college, office, shopping, parties, and travel. Size: 9 × 4 × 10 inches.',
+    fabric: 'Premium Faux Leather · Classy Solid Design · 2 Compartments',
+    artisanNote:
+      'Gold arched top bar handle with interlocking ring clasp, detachable shoulder/sling strap, and 2 spacious compartments (9 × 4 × 10 inches). Available in Maroon and Pink.',
+    imageUrl: '/assets/aistudio/image_6bf300a7.png',
+    galleryImages: [
+      '/assets/aistudio/image_6bf300a7.png',
+      '/assets/aistudio/image_59d0f635.png',
+    ],
+    variants: [
+      {
+        label: 'Maroon',
+        colorHex: '#7B1E38',
+        imageUrl: '/assets/aistudio/image_6bf300a7.png',
+      },
+      {
+        label: 'Pink',
+        colorHex: '#C599D6',
+        imageUrl: '/assets/aistudio/image_59d0f635.png',
+      },
+    ],
+    sizes: ['Maroon', 'Pink'],
+    tag: '2 Colors · 9×4×10 in',
+    active: true,
+  },
+  {
+    id: 'jaisom-trendy-backpack',
+    title: 'JAISOM Trendy Maroon & Tan Backpack for Women & Girls',
+    collection: 'Structured',
+    category: 'Totes',
+    price: 1699,
+    originalPrice: 2199,
+    stock: 20,
+    description:
+      'Style, space, and comfort—all in one backpack! Upgrade your everyday look with the JAISOM Trendy Backpack for Women & Girls. Designed for college, office, tuition, and travel, it offers generous space for books, tablet, water bottle, lunchbox, and daily essentials. Crafted in premium PU material with 2 spacious main compartments, secure zipper closure, front pocket, and adjustable shoulder straps. Size: 14 × 12 inches.',
+    fabric: 'Premium PU Material · 2 Main Compartments · Zip Closure',
+    artisanNote:
+      'Size: 14 × 12 inches · 2 spacious main compartments, front zipper pocket, drawstring & clasp flap closure, and adjustable shoulder straps. Available in Maroon and Tan.',
+    imageUrl: '/assets/aistudio/image_8d4b053e.png',
+    galleryImages: [
+      '/assets/aistudio/image_8d4b053e.png',
+      '/assets/aistudio/image_4dc511cb.png',
+    ],
+    variants: [
+      {
+        label: 'Maroon',
+        colorHex: '#C96873',
+        imageUrl: '/assets/aistudio/image_8d4b053e.png',
+      },
+      {
+        label: 'Tan',
+        colorHex: '#B85D24',
+        imageUrl: '/assets/aistudio/image_4dc511cb.png',
+      },
+    ],
+    sizes: ['Maroon', 'Tan'],
+    tag: '2 Colors · 14×12 in',
+    active: true,
+  },
+  {
+    id: 'golden-satin-clutch-bag',
+    title: "Women's Designer Golden Satin Clutch Bag",
+    collection: 'Evening Silk',
+    category: 'Clutches',
+    price: 599,
+    originalPrice: 999,
+    stock: 20,
+    description:
+      "Elegance that shines at every occasion! Make every celebration special with this Women's Designer Golden Satin Clutch Bag. Featuring stunning crystal floral embellishments, a gorgeous pleated satin-look finish, an elegant golden frame handle, a stylish crystal clasp, and a detachable golden chain sling. Perfect for weddings, receptions, parties, festive celebrations, and traditional or western outfits. Size: 10 × 12 inches.",
+    fabric: 'Premium Satin-Look Finish · Crystal Floral Embellishment',
+    artisanNote:
+      'Size: 10 × 12 inches · Golden frame handle, detachable golden chain sling, stylish crystal clasp, and pleated evening silhouette.',
+    imageUrl: '/assets/aistudio/image_b8cdb690.png',
+    sizes: ['Free Size (10×12 in)'],
+    tag: 'Party & Wedding · 10×12 in',
+    active: true,
+  },
 ];
 
 export const INITIAL_REVIEWS: Review[] = [];

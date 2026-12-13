@@ -72,9 +72,10 @@ export function Footer() {
 
         <div className="space-y-2 text-xs">
           <p className="font-semibold uppercase tracking-wider text-[#171614] dark:text-[#F2EFE9] mb-3">
-            Contact & Studio
+            Contact &amp; Studio
           </p>
           <p>
+            Contact :{' '}
             <a
               href={`mailto:${STORE_CONTACT_EMAIL}`}
               className="hover:text-[#9E3A2B] dark:hover:text-[#D46A57] transition-colors font-medium text-[#171614] dark:text-[#F2EFE9]"
@@ -82,13 +83,16 @@ export function Footer() {
               {STORE_CONTACT_EMAIL}
             </a>
           </p>
-          <p>Small-Batch Leather Atelier & Dispatch</p>
+          <p>Small-Batch Leather Atelier &amp; Dispatch</p>
           <p>Mon – Sat · 10:30 AM – 7:00 PM IST</p>
+          <p className="pt-1 text-[11px] text-stone-500 dark:text-stone-400">
+            *Product image may differ slightly from actual product.
+          </p>
         </div>
       </div>
 
       <div className="border-t border-stone-200 dark:border-stone-800 px-4 sm:px-8 py-4 text-xs text-center text-stone-500 dark:text-stone-400">
-        © {new Date().getFullYear()} {STORE_NAME} · {STORE_CONTACT_EMAIL}
+        © {new Date().getFullYear()} {STORE_NAME} · Contact : {STORE_CONTACT_EMAIL}
       </div>
     </footer>
   );

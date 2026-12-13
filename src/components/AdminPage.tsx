@@ -1584,14 +1584,24 @@ export function AdminPage() {
                       {form.fabric}
                     </p>
                     <div className="pt-3 border-t border-stone-100 dark:border-stone-800 flex items-center justify-between">
-                      <div className="flex items-baseline gap-2">
+                      <div className="flex flex-wrap items-baseline gap-2">
                         <span className="font-mono-tabular text-sm font-semibold">
                           ₹{(Number(form.price) || 0).toLocaleString('en-IN')}
                         </span>
-                        {form.originalPrice && form.originalPrice >= form.price && (
-                          <span className="font-mono-tabular text-xs text-stone-400 line-through">
-                            ₹{Number(form.originalPrice).toLocaleString('en-IN')}
-                          </span>
+                        {form.originalPrice && form.originalPrice > form.price && (
+                          <>
+                            <span className="font-mono-tabular text-xs text-stone-400 line-through">
+                              ₹{Number(form.originalPrice).toLocaleString('en-IN')}
+                            </span>
+                            <span className="font-mono-tabular text-[11px] font-semibold text-emerald-700 dark:text-emerald-400">
+                              {Math.round(
+                                ((Number(form.originalPrice) - Number(form.price)) /
+                                  Number(form.originalPrice)) *
+                                  100
+                              )}
+                              % OFF
+                            </span>
+                          </>
                         )}
                       </div>
                       <span className="text-xs font-mono-tabular text-stone-500">

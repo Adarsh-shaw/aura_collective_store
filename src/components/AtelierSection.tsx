@@ -71,7 +71,7 @@ export function AtelierSection() {
                 className="inline-flex items-center gap-2 px-4 py-2 rounded-md bg-[#171614] dark:bg-[#F2EFE9] text-white dark:text-[#171614] text-xs font-semibold hover:opacity-90 transition-opacity"
               >
                 <Mail className="w-3.5 h-3.5" />
-                <span>Contact {STORE_CONTACT_EMAIL}</span>
+                <span>Contact : {STORE_CONTACT_EMAIL}</span>
               </a>
             </div>
           </div>

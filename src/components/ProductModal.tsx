@@ -396,14 +396,24 @@ export function ProductModal() {
                   {activeProduct.title}
                 </h2>
 
-                <div className="flex items-baseline gap-2.5 mt-2">
+                <div className="flex flex-wrap items-baseline gap-2.5 mt-2">
                   <span className="font-mono-tabular text-xl font-semibold text-[#171614] dark:text-[#F2EFE9]">
                     ₹{activeProduct.price.toLocaleString('en-IN')}
                   </span>
-                  {activeProduct.originalPrice && (
-                    <span className="font-mono-tabular text-sm text-stone-400 line-through">
-                      ₹{activeProduct.originalPrice.toLocaleString('en-IN')}
-                    </span>
+                  {activeProduct.originalPrice && activeProduct.originalPrice > activeProduct.price && (
+                    <>
+                      <span className="font-mono-tabular text-sm text-stone-400 line-through">
+                        ₹{activeProduct.originalPrice.toLocaleString('en-IN')}
+                      </span>
+                      <span className="font-mono-tabular text-xs font-semibold text-emerald-700 dark:text-emerald-400">
+                        {Math.round(
+                          ((activeProduct.originalPrice - activeProduct.price) /
+                            activeProduct.originalPrice) *
+                            100
+                        )}
+                        % OFF
+                      </span>
+                    </>
                   )}
                   <span className="text-xs text-stone-500 dark:text-stone-400">
                     Inclusive of taxes

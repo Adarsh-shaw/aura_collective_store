@@ -391,23 +391,31 @@ export function CatalogSection({ searchInputRef }: CatalogSectionProps) {
                     )}
                   </div>
 
-                  <div className="flex flex-wrap items-center justify-between gap-2.5 pt-3 border-t border-stone-100 dark:border-stone-800/80">
-                    <div className="flex items-baseline gap-2">
-                      <span className="font-mono-tabular text-[15px] font-semibold text-[#171614] dark:text-[#F2EFE9]">
+                  <div className="flex flex-nowrap items-center justify-between gap-1.5 pt-3 border-t border-stone-100 dark:border-stone-800/80 min-w-0">
+                    <div className="flex flex-nowrap items-baseline gap-1 sm:gap-1.5 whitespace-nowrap min-w-0">
+                      <span className="font-mono-tabular text-[13px] sm:text-[14px] font-semibold text-[#171614] dark:text-[#F2EFE9] whitespace-nowrap">
                         ₹{product.price.toLocaleString('en-IN')}
                       </span>
-                      {product.originalPrice && (
-                        <span className="font-mono-tabular text-xs text-stone-400 line-through">
-                          ₹{product.originalPrice.toLocaleString('en-IN')}
-                        </span>
+                      {product.originalPrice && product.originalPrice > product.price && (
+                        <>
+                          <span className="font-mono-tabular text-[10px] sm:text-[11px] text-stone-400 line-through whitespace-nowrap">
+                            ₹{product.originalPrice.toLocaleString('en-IN')}
+                          </span>
+                          <span className="font-mono-tabular text-[10px] sm:text-[11px] font-semibold text-emerald-700 dark:text-emerald-400 whitespace-nowrap">
+                            {Math.round(
+                              ((product.originalPrice - product.price) / product.originalPrice) * 100
+                            )}
+                            % OFF
+                          </span>
+                        </>
                       )}
                     </div>
 
-                    <div className="flex items-center gap-2 ml-auto">
+                    <div className="flex flex-nowrap items-center gap-1 sm:gap-1.5 shrink-0">
                       <button
                         type="button"
                         onClick={() => setActiveProduct(product)}
-                        className="px-3 py-1.5 text-xs font-medium rounded-md border border-stone-200 dark:border-stone-700 text-stone-700 dark:text-stone-200 hover:border-stone-400 dark:hover:border-stone-500 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                        className="px-2 sm:px-2.5 py-1.5 text-[11px] sm:text-xs font-medium rounded-md border border-stone-200 dark:border-stone-700 text-stone-700 dark:text-stone-200 hover:border-stone-400 dark:hover:border-stone-500 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
                       >
                         Details
                       </button>
@@ -415,7 +423,7 @@ export function CatalogSection({ searchInputRef }: CatalogSectionProps) {
                         type="button"
                         onClick={() => void addToCart(product, selectedOption)}
                         disabled={product.stock <= 0}
-                        className="px-3.5 py-1.5 text-xs font-semibold rounded-md bg-[#171614] dark:bg-[#F2EFE9] text-[#FAF9F6] dark:text-[#171614] hover:opacity-90 disabled:opacity-40 transition-opacity whitespace-nowrap shrink-0 cursor-pointer"
+                        className="px-2.5 sm:px-3 py-1.5 text-[11px] sm:text-xs font-semibold rounded-md bg-[#171614] dark:bg-[#F2EFE9] text-[#FAF9F6] dark:text-[#171614] hover:opacity-90 disabled:opacity-40 transition-opacity whitespace-nowrap shrink-0 cursor-pointer"
                       >
                         {product.stock > 0
                           ? variants
