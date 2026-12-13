@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Heart, LogOut, Mail, Package, RefreshCw, X } from 'lucide-react';
+import { Heart, LogOut, Mail, Package, X } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
 import { useStore } from '../context/StoreContext';
 import { STORE_CONTACT_EMAIL } from '../data/catalog';
@@ -17,7 +17,6 @@ export function OrdersModal() {
     signOutUser,
     orders,
     cancelOrder,
-    syncCatalogToFirestore,
     wishlist,
     products,
     setActiveProduct,
@@ -25,18 +24,8 @@ export function OrdersModal() {
 
   const { isMobile } = useViewport();
   const [tab, setTab] = useState<'orders' | 'wishlist'>('orders');
-  const [syncingCatalog, setSyncingCatalog] = useState(false);
 
   if (!isOrdersOpen) return null;
-
-  const handleSyncCatalog = async () => {
-    setSyncingCatalog(true);
-    try {
-      await syncCatalogToFirestore();
-    } finally {
-      setSyncingCatalog(false);
-    }
-  };
 
   return (
     <AnimatePresence>
@@ -132,15 +121,6 @@ export function OrdersModal() {
                   className="px-3 py-1.5 text-xs font-semibold rounded-md bg-[#9E3A2B] dark:bg-[#D46A57] text-white dark:text-[#121211] hover:opacity-90 cursor-pointer"
                 >
                   Open Admin Studio
-                </button>
-                <button
-                  type="button"
-                  onClick={() => void handleSyncCatalog()}
-                  disabled={syncingCatalog}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md border border-stone-300 dark:border-stone-700 text-[#171614] dark:text-[#F2EFE9] hover:bg-stone-100 dark:hover:bg-stone-800 cursor-pointer"
-                >
-                  <RefreshCw className={`w-3.5 h-3.5 ${syncingCatalog ? 'animate-spin' : ''}`} />
-                  <span>{syncingCatalog ? 'Syncing...' : 'Sync Catalog'}</span>
                 </button>
               </div>
             )}

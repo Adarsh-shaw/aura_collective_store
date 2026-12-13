@@ -5,7 +5,8 @@
 2. **Order Ownership & State Machine**: `orders/{orderId}` can only be created by the verified owner (`incoming().userId == request.auth.uid`) with initial `status == 'Placed'` and server timestamps (`request.time`). Customers can only transition their own `Placed` order to `Cancelled`; studio admins handle `Crafting`, `Dispatched`, and `Delivered`.
 3. **Order Line Item Master Gate**: `orders/{orderId}/items/{itemId}` inherits access strictly from its parent order via `getAfter(/databases/$(database)/documents/orders/$(orderId)).data.userId`.
 4. **Catalog & Review Boundaries**: Only admins can create/update/delete `products/{productId}`. Reviews require verified authentication, valid `1..5` rating, bounded string length, and `published == true` for public listing.
-5. **Strict Key & Size Enforcement**: Every entity uses `isValid[Entity]` with `keys().hasAll(...)` + `keys().hasOnly(...)` and explicit `.size()` bounds on all strings and lists.
+5. **Primary Owner Cost Isolation**: `ownerCosts/{productId}` holds private buying cost data and is strictly readable and writable ONLY by verified email `adarshshaw337@gmail.com` (`isPrimaryOwner()`), blocked from all other admins and customers.
+6. **Strict Key & Size Enforcement**: Every entity uses `isValid[Entity]` with `keys().hasAll(...)` + `keys().hasOnly(...)` and explicit `.size()` bounds on all strings and lists.
 
 ## The "Dirty Dozen" Adversarial Payloads
 1. **Shadow Role Escalation on Profile**: `{ "uid": "u1", "displayName": "A", "email": "a@b.com", "studentVerified": false, "isAdmin": true, "updatedAt": "<ts>" }` -> Rejected by `hasOnly`.
@@ -20,3 +21,4 @@
 10. **Blanket Order List Scraping**: Calling `list` on `/orders` without owner filter -> Rejected because `allow list` checks `resource.data.userId == request.auth.uid || isAdmin()`.
 11. **Oversized String Exhaustion**: Injecting a 10KB string into `review.comment` -> Rejected by `comment.size() <= 500`.
 12. **Orphaned Order Line Item**: Writing to `/orders/nonexistent/items/i1` -> Rejected by Master Gate `getAfter(...)` check.
+13. **Secondary Admin Reading/Writing Private Buying Cost**: Secondary admin (`adarshshaw336@gmail.com`) reading or listing `/ownerCosts` -> Rejected by `isPrimaryOwner()` (`adarshshaw337@gmail.com` only).

@@ -138,3 +138,9 @@ export interface Review {
   published: boolean;
   createdAt?: Date;
 }
+
+export interface OwnerProductCost {
+  productId: string;
+  buyingPrice: number;
+  updatedAt?: Date;
+}

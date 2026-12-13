@@ -94,4 +94,11 @@ export const dirtyDozenPayloads: DirtyDozenCase[] = [
     expected: 'PERMISSION_DENIED',
     payload: { productId: 'p1', title: 'Kurti', size: 'M', quantity: 1, price: 999 },
   },
+  {
+    name: 'Secondary Admin Access to Private Owner Buying Cost',
+    collection: '/ownerCosts',
+    operation: 'list',
+    expected: 'PERMISSION_DENIED',
+    payload: {},
+  },
 ];

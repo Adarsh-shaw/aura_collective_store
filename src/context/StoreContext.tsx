@@ -23,6 +23,7 @@ import {
 import {
   INITIAL_CATALOG,
   INITIAL_REVIEWS,
+  PRIMARY_OWNER_EMAIL,
   STORE_NAME,
   STUDIO_ADMIN_EMAILS,
 } from '../data/catalog';
@@ -68,12 +69,17 @@ interface StoreContextValue {
   user: User | null;
   authReady: boolean;
   isAdmin: boolean;
+  isPrimaryOwner: boolean;
   profile: UserProfile | null;
   registeredUsers: UserProfile[];
   usersFetchError: string | null;
   signInWithGoogle: () => Promise<void>;
   signOutUser: () => Promise<void>;
   saveCustomMeasurements: (notes: string) => Promise<void>;
+
+  // Primary Owner Private Cost & Profit (adarshshaw337@gmail.com ONLY)
+  ownerCosts: Record<string, number>;
+  upsertOwnerCost: (productId: string, buyingPrice: number | null) => Promise<void>;
 
   // Catalog & Filters
   products: Product[];
@@ -85,7 +91,6 @@ interface StoreContextValue {
   setSelectedCategory: (cat: CategoryName | 'All') => void;
   searchQuery: string;
   setSearchQuery: (q: string) => void;
-  syncCatalogToFirestore: () => Promise<void>;
   upsertProduct: (product: Product) => Promise<void>;
   updateProductStock: (productId: string, stock: number) => Promise<void>;
   toggleProductActive: (productId: string, active: boolean) => Promise<void>;
@@ -201,6 +206,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   const [hasAdminRegistryDoc, setHasAdminRegistryDoc] = useState(false);
   const [registeredUsers, setRegisteredUsers] = useState<UserProfile[]>([]);
   const [usersFetchError, setUsersFetchError] = useState<string | null>(null);
+  const [ownerCosts, setOwnerCosts] = useState<Record<string, number>>({});
 
   const [firestoreProducts, setFirestoreProducts] = useState<Record<string, Product>>({});
   const [deletedProductIds, setDeletedProductIds] = useState<string[]>(() => {
@@ -483,6 +489,12 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       user.emailVerified &&
       ((user.email && STUDIO_ADMIN_EMAILS.includes(user.email.toLowerCase())) ||
         hasAdminRegistryDoc)
+  );
+
+  const isPrimaryOwner = Boolean(
+    user &&
+      user.emailVerified &&
+      user.email?.toLowerCase() === PRIMARY_OWNER_EMAIL
   );
 
   // Persist deleted built-in product IDs locally
@@ -918,6 +930,34 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     return () => unsubUsers();
   }, [authReady, user, isAdmin, isAdminView]);
 
+  // Primary-owner-only real-time listener for private buying costs (adarshshaw337@gmail.com ONLY)
+  useEffect(() => {
+    if (!authReady || !user || !user.emailVerified || !isPrimaryOwner || !isAdminView) {
+      setOwnerCosts({});
+      return;
+    }
+
+    const unsubCosts = onSnapshot(
+      collection(db, 'ownerCosts'),
+      (snap) => {
+        const nextMap: Record<string, number> = {};
+        snap.docs.forEach((d) => {
+          const data = d.data();
+          const val = Number(data.buyingPrice);
+          if (Number.isFinite(val) && val >= 0) {
+            nextMap[d.id] = val;
+          }
+        });
+        setOwnerCosts(nextMap);
+      },
+      (error) => {
+        handleFirestoreError(error, OperationType.LIST, 'ownerCosts');
+      }
+    );
+
+    return () => unsubCosts();
+  }, [authReady, user, isPrimaryOwner, isAdminView]);
+
   const signInWithGoogle = async () => {
     try {
       await signInWithPopup(auth, googleProvider);
@@ -945,39 +985,6 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       showToast('Custom strap & monogram preferences saved to your profile.');
     } catch (err) {
       handleFirestoreError(err, OperationType.UPDATE, path);
-    }
-  };
-
-  const syncCatalogToFirestore = async () => {
-    if (!isAdmin) {
-      throw new Error('Only the studio owner can sync catalog inventory.');
-    }
-    try {
-      const batch = writeBatch(db);
-      for (const item of INITIAL_CATALOG) {
-        batch.set(doc(db, 'products', item.id), {
-          id: item.id,
-          title: item.title,
-          collection: item.collection,
-          category: item.category,
-          price: item.price,
-          ...(item.originalPrice ? { originalPrice: item.originalPrice } : {}),
-          stock: item.stock,
-          description: item.description,
-          fabric: item.fabric,
-          artisanNote: item.artisanNote,
-          imageUrl: item.imageUrl,
-          sizes: item.sizes,
-          ...(item.tag ? { tag: item.tag } : {}),
-          active: true,
-          updatedAt: serverTimestamp(),
-        });
-      }
-      await batch.commit();
-      setDeletedProductIds([]);
-      showToast('Catalog inventory synchronized to Firestore.');
-    } catch (err) {
-      handleFirestoreError(err, OperationType.WRITE, 'products');
     }
   };
 
@@ -1042,6 +1049,36 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       });
       setDeletedProductIds((prev) => prev.filter((id) => id !== cleanId));
       showToast(options?.toastText ?? `Saved "${cleanTitle}" to Firestore catalog.`);
+    } catch (err) {
+      handleFirestoreError(err, OperationType.WRITE, path);
+    }
+  };
+
+  const upsertOwnerCost = async (productId: string, buyingPrice: number | null) => {
+    if (!isPrimaryOwner) {
+      throw new Error('Private buying prices are restricted to the primary studio owner.');
+    }
+    const cleanId = sanitizeIdPart(productId).slice(0, 64);
+    if (!BLUEPRINT_LIMITS.ID_PATTERN.test(cleanId) || cleanId.length < 2) {
+      throw new Error('Invalid product ID.');
+    }
+    const path = `ownerCosts/${cleanId}`;
+    try {
+      if (buyingPrice === null) {
+        await deleteDoc(doc(db, 'ownerCosts', cleanId));
+        showToast('Private buying price cleared.');
+        return;
+      }
+      const cleanCost = Number(buyingPrice);
+      if (!Number.isFinite(cleanCost) || cleanCost < 0 || cleanCost > 500000) {
+        throw new Error('Actual buying price must be between ₹0 and ₹500,000.');
+      }
+      await setDoc(doc(db, 'ownerCosts', cleanId), {
+        productId: cleanId,
+        buyingPrice: Math.round(cleanCost * 100) / 100,
+        updatedAt: serverTimestamp(),
+      });
+      showToast('Private buying price saved.');
     } catch (err) {
       handleFirestoreError(err, OperationType.WRITE, path);
     }
@@ -1549,12 +1586,15 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         user,
         authReady,
         isAdmin,
+        isPrimaryOwner,
         profile,
         registeredUsers,
         usersFetchError,
         signInWithGoogle,
         signOutUser,
         saveCustomMeasurements,
+        ownerCosts,
+        upsertOwnerCost,
         products,
         allProducts,
         firestoreProductIds,
@@ -1564,7 +1604,6 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         setSelectedCategory,
         searchQuery,
         setSearchQuery,
-        syncCatalogToFirestore,
         upsertProduct,
         updateProductStock,
         toggleProductActive,

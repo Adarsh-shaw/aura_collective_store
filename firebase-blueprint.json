@@ -344,6 +344,26 @@
         }
       },
       "required": ["id", "productId", "userId", "authorName", "sizePurchased", "rating", "comment", "published", "createdAt", "updatedAt"]
+    },
+    "OwnerProductCost": {
+      "title": "OwnerProductCost",
+      "description": "Private actual buying cost per product restricted strictly to adarshshaw337@gmail.com.",
+      "type": "object",
+      "properties": {
+        "productId": {
+          "type": "string",
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "buyingPrice": {
+          "type": "number"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["productId", "buyingPrice", "updatedAt"]
     }
   },
   "firestore": {
@@ -374,6 +394,10 @@
     "/reviews/{reviewId}": {
       "schema": { "$ref": "#/entities/Review" },
       "description": "Real-time customer fit and textile reviews."
+    },
+    "/ownerCosts/{productId}": {
+      "schema": { "$ref": "#/entities/OwnerProductCost" },
+      "description": "Private buying cost per handbag accessible exclusively by primary owner adarshshaw337@gmail.com."
     }
   }
 }

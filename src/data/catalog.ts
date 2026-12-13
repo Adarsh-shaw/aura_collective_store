@@ -2,6 +2,7 @@ import type { AdminAccountInfo, Product, Review } from '../types/store';
 
 export const STORE_NAME = 'AURA COLLECTIVE STORE';
 export const STORE_CONTACT_EMAIL = 'auracollectivestore@gmail.com';
+export const PRIMARY_OWNER_EMAIL = 'adarshshaw337@gmail.com';
 export const STORE_PAYMENT_PHONE = (import.meta.env.VITE_MERCHANT_PHONE || '9674610546').trim();
 export const STORE_UPI_ID =
   (import.meta.env.VITE_MERCHANT_UPI_ID || '9674610546@ptsbi').trim();

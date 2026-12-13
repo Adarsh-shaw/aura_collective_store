@@ -33,6 +33,10 @@ service cloud.firestore {
       return isVerifiedUser() && request.auth.uid == userId;
     }
 
+    function isPrimaryOwner() {
+      return isVerifiedUser() && request.auth.token.email == 'adarshshaw337@gmail.com';
+    }
+
     function isAdmin() {
       return isVerifiedUser() && (
         exists(/databases/$(database)/documents/admins/$(request.auth.uid)) ||
@@ -68,6 +72,14 @@ service cloud.firestore {
         && data.sizes is list && data.sizes.size() >= 1 && data.sizes.size() <= 10 && data.sizes[0] is string
         && (!('tag' in data) || (data.tag is string && data.tag.size() <= 40))
         && data.active is bool
+        && data.updatedAt == request.time;
+    }
+
+    function isValidOwnerProductCost(data) {
+      return data.keys().hasAll(['productId', 'buyingPrice', 'updatedAt'])
+        && data.keys().hasOnly(['productId', 'buyingPrice', 'updatedAt'])
+        && isValidId(data.productId)
+        && data.buyingPrice is number && data.buyingPrice >= 0 && data.buyingPrice <= 500000
         && data.updatedAt == request.time;
     }
 
@@ -301,6 +313,21 @@ service cloud.firestore {
           )
         );
       allow delete: if isVerifiedUser() && isValidId(reviewId) && (existing().userId == request.auth.uid || isAdmin());
+    }
+
+    // 6. Primary Owner Private Buying Prices (adarshshaw337@gmail.com ONLY)
+    match /ownerCosts/{productId} {
+      allow get: if isPrimaryOwner() && isValidId(productId);
+      allow list: if isPrimaryOwner();
+      allow create: if isPrimaryOwner()
+        && isValidId(productId)
+        && isValidOwnerProductCost(incoming())
+        && incoming().productId == productId;
+      allow update: if isPrimaryOwner()
+        && isValidId(productId)
+        && isValidOwnerProductCost(incoming())
+        && incoming().productId == existing().productId;
+      allow delete: if isPrimaryOwner() && isValidId(productId);
     }
   }
 }

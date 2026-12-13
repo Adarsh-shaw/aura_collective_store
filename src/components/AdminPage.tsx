@@ -6,6 +6,7 @@ import {
   EyeOff,
   ImagePlus,
   Layers,
+  Lock,
   LogOut,
   MapPin,
   Minus,
@@ -15,12 +16,12 @@ import {
   Phone,
   Plus,
   PlusCircle,
-  RefreshCw,
   Search,
   ShieldAlert,
   ShieldCheck,
   Sun,
   Trash2,
+  TrendingUp,
   Upload,
   User as UserIcon,
   Users,
@@ -28,6 +29,7 @@ import {
 import { motion } from 'motion/react';
 import { useStore } from '../context/StoreContext';
 import {
+  PRIMARY_OWNER_EMAIL,
   STORE_NAME,
   STUDIO_ADMIN_ACCOUNTS,
   STUDIO_ADMIN_EMAILS,
@@ -48,7 +50,7 @@ import {
 } from '../types/store';
 import { SafeImage } from './SafeImage';
 
-type AdminTab = 'upload' | 'inventory' | 'orders' | 'access';
+type AdminTab = 'upload' | 'inventory' | 'orders' | 'access' | 'owner-profit';
 
 const STUDIO_IMAGES = [
   {
@@ -143,6 +145,9 @@ export function AdminPage() {
     toggleDarkMode,
     user,
     isAdmin,
+    isPrimaryOwner,
+    ownerCosts,
+    upsertOwnerCost,
     registeredUsers,
     usersFetchError,
     signInWithGoogle,
@@ -150,7 +155,6 @@ export function AdminPage() {
     setIsAdminView,
     allProducts,
     firestoreProductIds,
-    syncCatalogToFirestore,
     upsertProduct,
     updateProductStock,
     toggleProductActive,
@@ -164,6 +168,7 @@ export function AdminPage() {
   const [activeTab, setActiveTab] = useState<AdminTab>('upload');
   const [editingId, setEditingId] = useState<string | null>(null);
   const [form, setForm] = useState<Product>(EMPTY_FORM);
+  const [formBuyingPrice, setFormBuyingPrice] = useState<string>('');
   const [idTouched, setIdTouched] = useState(false);
   const [saving, setSaving] = useState(false);
   const [uploadingImage, setUploadingImage] = useState(false);
@@ -178,7 +183,6 @@ export function AdminPage() {
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [stockDrafts, setStockDrafts] = useState<Record<string, string>>({});
   const [inventoryError, setInventoryError] = useState<string | null>(null);
-  const [syncingCatalog, setSyncingCatalog] = useState(false);
 
   const [orderSearch, setOrderSearch] = useState('');
   const [orderStatusFilter, setOrderStatusFilter] = useState<OrderStatus | 'All'>('All');
@@ -187,6 +191,53 @@ export function AdminPage() {
 
   const [accessSearch, setAccessSearch] = useState('');
   const [accessRoleFilter, setAccessRoleFilter] = useState<'All' | 'Admins' | 'Customers'>('All');
+
+  // Primary-owner-only private cost & profit visibility (default hidden; auto-hides every 3 min)
+  const [isCostVisible, setIsCostVisible] = useState(false);
+  const [costDrafts, setCostDrafts] = useState<Record<string, string>>({});
+  const [savingCostIds, setSavingCostIds] = useState<Record<string, boolean>>({});
+  const [profitOrderFilter, setProfitOrderFilter] = useState<'Active' | 'Delivered' | 'All'>('Active');
+  const [profitSearch, setProfitSearch] = useState('');
+  const showToastRef = useRef(showToast);
+  showToastRef.current = showToast;
+
+  // Ensure non-primary admins can never stay on the primary-owner profit tab
+  useEffect(() => {
+    if (!isPrimaryOwner) {
+      setIsCostVisible(false);
+      setFormBuyingPrice('');
+      setCostDrafts({});
+      if (activeTab === 'owner-profit') {
+        setActiveTab('upload');
+      }
+    }
+  }, [isPrimaryOwner, activeTab]);
+
+  // Default to hidden whenever switching tabs
+  useEffect(() => {
+    setIsCostVisible(false);
+  }, [activeTab]);
+
+  // Automatically re-hide private buying price & profit after every 3 minutes
+  useEffect(() => {
+    if (!isCostVisible || !isPrimaryOwner) return;
+    const timer = window.setTimeout(() => {
+      setIsCostVisible(false);
+      showToastRef.current('Private buying prices & profit hidden automatically (3-minute timer).');
+    }, 3 * 60 * 1000);
+    return () => window.clearTimeout(timer);
+  }, [isCostVisible, isPrimaryOwner]);
+
+  // Hide immediately if browser tab is backgrounded
+  useEffect(() => {
+    const onVisibilityChange = () => {
+      if (document.hidden) {
+        setIsCostVisible(false);
+      }
+    };
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    return () => document.removeEventListener('visibilitychange', onVisibilityChange);
+  }, []);
 
   // Auto-generate slug ID while creating a new product unless manually edited
   useEffect(() => {
@@ -198,9 +249,11 @@ export function AdminPage() {
     }
   }, [form.title, editingId, idTouched]);
 
-  // Automatically fetch line items for all orders when viewing Live Orders
+  // Automatically fetch line items for all orders when viewing Live Orders or Owner Profit
   useEffect(() => {
-    if (activeTab !== 'orders' || !isAdmin || orders.length === 0) return;
+    const needsOrderItems =
+      activeTab === 'orders' || (activeTab === 'owner-profit' && isPrimaryOwner);
+    if (!needsOrderItems || !isAdmin || orders.length === 0) return;
 
     for (const order of orders) {
       if (orderItemsMap[order.id] || fetchingOrdersRef.current.has(order.id)) {
@@ -215,7 +268,7 @@ export function AdminPage() {
           fetchingOrdersRef.current.delete(order.id);
         });
     }
-  }, [activeTab, isAdmin, orders, orderItemsMap, fetchOrderItems]);
+  }, [activeTab, isAdmin, isPrimaryOwner, orders, orderItemsMap, fetchOrderItems]);
 
   const filteredInventory = useMemo(() => {
     const q = invSearch.trim().toLowerCase();
@@ -252,6 +305,134 @@ export function AdminPage() {
     }
     return map;
   }, [allProducts]);
+
+  // Exclusive primary-owner profit analytics (computed only when adarshshaw337@gmail.com is signed in)
+  const ownerProfitAnalytics = useMemo(() => {
+    if (!isPrimaryOwner) {
+      return {
+        orderRows: [],
+        deliveredProfit: 0,
+        activeProfit: 0,
+        totalCogs: 0,
+        totalRevenue: 0,
+        avgMarginPct: 0,
+        uncostedProductsCount: 0,
+      };
+    }
+
+    const uncostedProductsCount = allProducts.filter(
+      (p) => ownerCosts[p.id] === undefined
+    ).length;
+
+    let deliveredProfit = 0;
+    let activeProfit = 0;
+    let totalCogs = 0;
+    let totalRevenue = 0;
+
+    const orderRows = orders.map((order) => {
+      const items = orderItemsMap[order.id];
+      const itemRevenue = Math.max(0, order.totalAmount - order.shippingAmount);
+
+      if (!items) {
+        return {
+          order,
+          items: undefined as OrderItem[] | undefined,
+          itemRevenue,
+          totalCost: null as number | null,
+          netProfit: null as number | null,
+          marginPct: null as number | null,
+          costStatus: 'loading' as const,
+        };
+      }
+
+      if (items.length === 0) {
+        return {
+          order,
+          items,
+          itemRevenue,
+          totalCost: null as number | null,
+          netProfit: null as number | null,
+          marginPct: null as number | null,
+          costStatus: 'missing' as const,
+        };
+      }
+
+      let missingCost = false;
+      let orderCost = 0;
+      for (const item of items) {
+        const unitCost = ownerCosts[item.productId];
+        if (unitCost === undefined) {
+          missingCost = true;
+          break;
+        }
+        orderCost += unitCost * item.quantity;
+      }
+
+      if (missingCost) {
+        return {
+          order,
+          items,
+          itemRevenue,
+          totalCost: null as number | null,
+          netProfit: null as number | null,
+          marginPct: null as number | null,
+          costStatus: 'missing' as const,
+        };
+      }
+
+      const netProfit = itemRevenue - orderCost;
+      const marginPct = itemRevenue > 0 ? (netProfit / itemRevenue) * 100 : 0;
+
+      if (order.status !== 'Cancelled') {
+        totalCogs += orderCost;
+        totalRevenue += itemRevenue;
+        activeProfit += netProfit;
+        if (order.status === 'Delivered') {
+          deliveredProfit += netProfit;
+        }
+      }
+
+      return {
+        order,
+        items,
+        itemRevenue,
+        totalCost: orderCost,
+        netProfit,
+        marginPct,
+        costStatus: 'ready' as const,
+      };
+    });
+
+    const avgMarginPct = totalRevenue > 0 ? (activeProfit / totalRevenue) * 100 : 0;
+
+    return {
+      orderRows,
+      deliveredProfit,
+      activeProfit,
+      totalCogs,
+      totalRevenue,
+      avgMarginPct,
+      uncostedProductsCount,
+    };
+  }, [isPrimaryOwner, allProducts, ownerCosts, orders, orderItemsMap]);
+
+  const filteredProfitOrders = useMemo(() => {
+    const q = profitSearch.trim().toLowerCase();
+    return ownerProfitAnalytics.orderRows.filter(({ order }) => {
+      const statusOk =
+        profitOrderFilter === 'All'
+          ? true
+          : profitOrderFilter === 'Delivered'
+          ? order.status === 'Delivered'
+          : order.status !== 'Cancelled';
+      const qOk =
+        !q ||
+        order.id.toLowerCase().includes(q) ||
+        order.customerName.toLowerCase().includes(q) ||
+        order.itemsSummary.toLowerCase().includes(q);
+      return statusOk && qOk;
+    });
+  }, [ownerProfitAnalytics.orderRows, profitOrderFilter, profitSearch]);
 
   const stats = useMemo(() => {
     const activeCount = allProducts.filter((p) => p.active).length;
@@ -392,6 +573,13 @@ export function AdminPage() {
       originalPrice: product.originalPrice || undefined,
       tag: product.tag || '',
     });
+    if (isPrimaryOwner) {
+      const existingCost = ownerCosts[product.id];
+      setFormBuyingPrice(existingCost !== undefined ? String(existingCost) : '');
+    } else {
+      setFormBuyingPrice('');
+    }
+    setIsCostVisible(false);
     setUploadedImageNote(null);
     setFormError(null);
     setFormSuccess(null);
@@ -403,6 +591,8 @@ export function AdminPage() {
     setEditingId(null);
     setIdTouched(false);
     setForm(EMPTY_FORM);
+    setFormBuyingPrice('');
+    setIsCostVisible(false);
     setUploadedImageNote(null);
     setCustomSizeInput('');
     setFormError(null);
@@ -421,6 +611,18 @@ export function AdminPage() {
     setSaving(true);
     try {
       await upsertProduct(form);
+      if (isPrimaryOwner) {
+        const cleanProductId = (form.id.replace(/[^a-zA-Z0-9_-]/g, '_') || 'item').slice(0, 64);
+        const trimmedCost = formBuyingPrice.trim();
+        if (trimmedCost !== '') {
+          const parsedCost = Number(trimmedCost);
+          if (Number.isFinite(parsedCost) && parsedCost >= 0) {
+            await upsertOwnerCost(cleanProductId, parsedCost);
+          }
+        } else if (editingId && ownerCosts[cleanProductId] !== undefined) {
+          await upsertOwnerCost(cleanProductId, null);
+        }
+      }
       setFormSuccess(
         editingId
           ? `Updated "${form.title}" in Firestore.`
@@ -428,6 +630,8 @@ export function AdminPage() {
       );
       if (!editingId) {
         setForm(EMPTY_FORM);
+        setFormBuyingPrice('');
+        setIsCostVisible(false);
         setIdTouched(false);
         setUploadedImageNote(null);
         setCustomSizeInput('');
@@ -436,6 +640,39 @@ export function AdminPage() {
       setFormError(formatSaveError(err));
     } finally {
       setSaving(false);
+    }
+  };
+
+  const handleSaveRowCost = async (productId: string) => {
+    if (!isPrimaryOwner || savingCostIds[productId]) return;
+    const raw =
+      costDrafts[productId] ??
+      (ownerCosts[productId] !== undefined ? String(ownerCosts[productId]) : '');
+    const trimmed = raw.trim();
+
+    setSavingCostIds((prev) => ({ ...prev, [productId]: true }));
+    try {
+      if (trimmed === '') {
+        if (ownerCosts[productId] !== undefined) {
+          await upsertOwnerCost(productId, null);
+        }
+      } else {
+        const parsed = Number(trimmed);
+        if (!Number.isFinite(parsed) || parsed < 0 || parsed > 500000) {
+          showToast('Actual buying price must be between ₹0 and ₹500,000.');
+          return;
+        }
+        await upsertOwnerCost(productId, parsed);
+      }
+      setCostDrafts((prev) => {
+        const next = { ...prev };
+        delete next[productId];
+        return next;
+      });
+    } catch (err) {
+      showToast(formatSaveError(err));
+    } finally {
+      setSavingCostIds((prev) => ({ ...prev, [productId]: false }));
     }
   };
 
@@ -523,22 +760,6 @@ export function AdminPage() {
       setProductBusy(product.id, false);
     }
   };
-
-  const handleSyncCatalog = async () => {
-    if (syncingCatalog) return;
-    setInventoryError(null);
-    setSyncingCatalog(true);
-    try {
-      await syncCatalogToFirestore();
-    } catch (err) {
-      const msg = formatSaveError(err);
-      setInventoryError(msg);
-      showToast(msg);
-    } finally {
-      setSyncingCatalog(false);
-    }
-  };
-
 
   // Owner Gate: If not signed in or not an authorized owner account
   if (!user || !isAdmin) {
@@ -692,6 +913,21 @@ export function AdminPage() {
               <ShieldCheck className="w-4 h-4" />
               <span>Admin Access ({adminAccessData.totalAdmins})</span>
             </button>
+
+            {isPrimaryOwner && (
+              <button
+                type="button"
+                onClick={() => setActiveTab('owner-profit')}
+                className={`flex items-center gap-2.5 px-3.5 py-2.5 rounded-md text-sm font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                  activeTab === 'owner-profit'
+                    ? 'bg-[#9E3A2B] dark:bg-[#D46A57] text-white dark:text-[#121211]'
+                    : 'text-stone-600 dark:text-stone-300 hover:bg-stone-100 dark:hover:bg-stone-800/70'
+                }`}
+              >
+                <Lock className="w-4 h-4" />
+                <span>Owner Profit</span>
+              </button>
+            )}
           </nav>
         </div>
 
@@ -740,6 +976,8 @@ export function AdminPage() {
                 ? 'Catalog Inventory'
                 : activeTab === 'orders'
                 ? 'Customer Orders (Full Details)'
+                : activeTab === 'owner-profit' && isPrimaryOwner
+                ? 'Private Profit & Buying Cost'
                 : 'Admin Studio Access'}
             </span>
           </div>
@@ -993,6 +1231,86 @@ export function AdminPage() {
                     />
                   </div>
                 </div>
+
+                {isPrimaryOwner && (
+                  <div className="p-4 rounded-lg border border-[#9E3A2B]/30 dark:border-[#D46A57]/30 bg-[#FAF9F6] dark:bg-[#121211] space-y-2.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <label
+                        htmlFor="owner-buying-price-input"
+                        className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#171614] dark:text-[#F2EFE9]"
+                      >
+                        <Lock className="w-3.5 h-3.5 text-[#9E3A2B] dark:text-[#D46A57]" />
+                        <span>My Actual Buying Price (₹)</span>
+                      </label>
+
+                      <button
+                        type="button"
+                        onClick={() => setIsCostVisible((v) => !v)}
+                        className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded border border-stone-300 dark:border-stone-700 text-[11px] font-medium text-stone-700 dark:text-stone-200 hover:bg-stone-100 dark:hover:bg-stone-800 cursor-pointer"
+                      >
+                        {isCostVisible ? (
+                          <>
+                            <EyeOff className="w-3.5 h-3.5" />
+                            <span>Hide</span>
+                          </>
+                        ) : (
+                          <>
+                            <Eye className="w-3.5 h-3.5" />
+                            <span>Show</span>
+                          </>
+                        )}
+                      </button>
+                    </div>
+
+                    <input
+                      id="owner-buying-price-input"
+                      type={isCostVisible ? 'number' : 'password'}
+                      inputMode="decimal"
+                      min={0}
+                      max={500000}
+                      step="any"
+                      autoComplete="off"
+                      value={formBuyingPrice}
+                      onChange={(e) => {
+                        const clean = e.target.value.replace(/[^0-9.]/g, '');
+                        setFormBuyingPrice(clean);
+                      }}
+                      placeholder={
+                        isCostVisible
+                          ? 'Enter your actual buying price (e.g., 750)'
+                          : '•••• (Hidden — editable)'
+                      }
+                      className="w-full sm:max-w-xs px-3 py-2 text-sm font-mono-tabular rounded-md border border-stone-200 dark:border-stone-700 bg-white dark:bg-[#1C1B19] text-[#171614] dark:text-[#F2EFE9]"
+                    />
+
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-stone-500 dark:text-stone-400">
+                      <span>
+                        Visible only to {PRIMARY_OWNER_EMAIL}. Hidden by default &amp; auto-hides every 3 min.
+                      </span>
+                      {isCostVisible &&
+                        formBuyingPrice.trim() !== '' &&
+                        Number.isFinite(Number(formBuyingPrice)) &&
+                        form.price > 0 && (() => {
+                          const cost = Number(formBuyingPrice);
+                          const unitProfit = form.price - cost;
+                          const margin = (unitProfit / form.price) * 100;
+                          return (
+                            <span
+                              className={`font-mono-tabular font-semibold ${
+                                unitProfit >= 0
+                                  ? 'text-emerald-700 dark:text-emerald-400'
+                                  : 'text-red-600 dark:text-red-400'
+                              }`}
+                            >
+                              Est. Profit: {unitProfit >= 0 ? '+' : ''}₹
+                              {unitProfit.toLocaleString('en-IN', { maximumFractionDigits: 2 })} (
+                              {margin.toFixed(1)}%)
+                            </span>
+                          );
+                        })()}
+                    </div>
+                  </div>
+                )}
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <div>
@@ -1315,15 +1633,6 @@ export function AdminPage() {
                       {cat}
                     </button>
                   ))}
-                  <button
-                    type="button"
-                    disabled={syncingCatalog}
-                    onClick={() => void handleSyncCatalog()}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md border border-stone-300 dark:border-stone-700 text-stone-700 dark:text-stone-200 hover:bg-stone-100 dark:hover:bg-stone-800 disabled:opacity-50 cursor-pointer"
-                  >
-                    <RefreshCw className={`w-3.5 h-3.5 ${syncingCatalog ? 'animate-spin' : ''}`} />
-                    <span>{syncingCatalog ? 'Syncing...' : `Sync Catalog (${stats.syncedCount}/${stats.total})`}</span>
-                  </button>
                   <button
                     type="button"
                     onClick={handleResetForm}
@@ -2029,6 +2338,478 @@ export function AdminPage() {
                             </tr>
                           );
                         })}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </section>
+            </div>
+          )}
+
+          {activeTab === 'owner-profit' && isPrimaryOwner && (
+            <div className="space-y-8">
+              {/* Top Vault Header & Show/Hide Toggle */}
+              <div className="p-5 sm:p-6 rounded-lg border border-stone-200 dark:border-stone-800 bg-white dark:bg-[#1C1B19] flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                <div className="space-y-1">
+                  <div className="inline-flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.14em] text-[#9E3A2B] dark:text-[#D46A57]">
+                    <Lock className="w-3.5 h-3.5" />
+                    <span>Primary Owner Private Vault · {PRIMARY_OWNER_EMAIL}</span>
+                  </div>
+                  <h1 className="font-display text-2xl sm:text-3xl font-semibold text-[#171614] dark:text-[#F2EFE9]">
+                    Actual Buying Price &amp; Profit Ledger
+                  </h1>
+                  <p className="text-xs text-stone-500 dark:text-stone-400">
+                    Hidden from all customers and other admins. Defaults to hidden and automatically re-hides every 3 minutes.
+                  </p>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => setIsCostVisible((v) => !v)}
+                  className={`inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-md text-xs font-semibold border transition-colors shrink-0 cursor-pointer ${
+                    isCostVisible
+                      ? 'border-stone-300 dark:border-stone-700 bg-[#171614] dark:bg-[#F2EFE9] text-white dark:text-[#171614]'
+                      : 'border-[#9E3A2B] dark:border-[#D46A57] bg-[#9E3A2B] dark:bg-[#D46A57] text-white dark:text-[#121211]'
+                  }`}
+                >
+                  {isCostVisible ? (
+                    <>
+                      <EyeOff className="w-4 h-4" />
+                      <span>Hide Buying Prices &amp; Profit</span>
+                    </>
+                  ) : (
+                    <>
+                      <Eye className="w-4 h-4" />
+                      <span>Show Buying Prices &amp; Profit</span>
+                    </>
+                  )}
+                </button>
+              </div>
+
+              {/* 4 Profit KPI Summary Cards */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+                <div className="p-5 rounded-lg border border-stone-200 dark:border-stone-800 bg-white dark:bg-[#1C1B19]">
+                  <p className="text-xs text-stone-500 dark:text-stone-400">
+                    Delivered Net Profit
+                  </p>
+                  <p
+                    className={`font-mono-tabular text-2xl font-semibold mt-1 ${
+                      !isCostVisible
+                        ? 'text-stone-500 dark:text-stone-400'
+                        : ownerProfitAnalytics.deliveredProfit >= 0
+                        ? 'text-emerald-700 dark:text-emerald-400'
+                        : 'text-red-600 dark:text-red-400'
+                    }`}
+                  >
+                    {isCostVisible
+                      ? `${ownerProfitAnalytics.deliveredProfit >= 0 ? '+' : ''}₹${ownerProfitAnalytics.deliveredProfit.toLocaleString('en-IN', { maximumFractionDigits: 2 })}`
+                      : '₹ •••••'}
+                  </p>
+                  <p className="text-[11px] text-stone-500 dark:text-stone-400 mt-1">
+                    Completed &amp; delivered orders
+                  </p>
+                </div>
+
+                <div className="p-5 rounded-lg border border-stone-200 dark:border-stone-800 bg-white dark:bg-[#1C1B19]">
+                  <p className="text-xs text-stone-500 dark:text-stone-400">
+                    Active Orders Net Profit
+                  </p>
+                  <p
+                    className={`font-mono-tabular text-2xl font-semibold mt-1 ${
+                      !isCostVisible
+                        ? 'text-stone-500 dark:text-stone-400'
+                        : ownerProfitAnalytics.activeProfit >= 0
+                        ? 'text-emerald-700 dark:text-emerald-400'
+                        : 'text-red-600 dark:text-red-400'
+                    }`}
+                  >
+                    {isCostVisible
+                      ? `${ownerProfitAnalytics.activeProfit >= 0 ? '+' : ''}₹${ownerProfitAnalytics.activeProfit.toLocaleString('en-IN', { maximumFractionDigits: 2 })}`
+                      : '₹ •••••'}
+                  </p>
+                  <p className="text-[11px] text-stone-500 dark:text-stone-400 mt-1">
+                    Across all non-cancelled costed orders
+                  </p>
+                </div>
+
+                <div className="p-5 rounded-lg border border-stone-200 dark:border-stone-800 bg-white dark:bg-[#1C1B19]">
+                  <p className="text-xs text-stone-500 dark:text-stone-400">
+                    Total Buying Cost (COGS)
+                  </p>
+                  <p className="font-mono-tabular text-2xl font-semibold mt-1 text-[#171614] dark:text-[#F2EFE9]">
+                    {isCostVisible
+                      ? `₹${ownerProfitAnalytics.totalCogs.toLocaleString('en-IN', { maximumFractionDigits: 2 })}`
+                      : '₹ •••••'}
+                  </p>
+                  <p className="text-[11px] text-stone-500 dark:text-stone-400 mt-1">
+                    Item revenue:{' '}
+                    <span className="font-mono-tabular">
+                      {isCostVisible
+                        ? `₹${ownerProfitAnalytics.totalRevenue.toLocaleString('en-IN', { maximumFractionDigits: 2 })}`
+                        : '₹ •••••'}
+                    </span>
+                  </p>
+                </div>
+
+                <div className="p-5 rounded-lg border border-stone-200 dark:border-stone-800 bg-white dark:bg-[#1C1B19]">
+                  <p className="text-xs text-stone-500 dark:text-stone-400">
+                    Average Profit Margin
+                  </p>
+                  <p className="font-mono-tabular text-2xl font-semibold mt-1 text-[#9E3A2B] dark:text-[#D46A57]">
+                    {isCostVisible
+                      ? `${ownerProfitAnalytics.avgMarginPct.toFixed(1)}%`
+                      : '•••%'}
+                  </p>
+                  <p className="text-[11px] text-stone-500 dark:text-stone-400 mt-1">
+                    {ownerProfitAnalytics.uncostedProductsCount === 0
+                      ? 'All handbags have buying prices set'
+                      : `${ownerProfitAnalytics.uncostedProductsCount} handbag(s) need buying price`}
+                  </p>
+                </div>
+              </div>
+
+              {/* Section 1: Editable Per-Product Buying Prices & Unit Profit */}
+              <section className="space-y-3">
+                <div>
+                  <h2 className="font-display text-xl font-semibold flex items-center gap-2">
+                    <TrendingUp className="w-5 h-5 text-[#9E3A2B] dark:text-[#D46A57]" />
+                    <span>Actual Buying Price &amp; Profit Per Handbag</span>
+                  </h2>
+                  <p className="text-xs text-stone-500 dark:text-stone-400 mt-0.5">
+                    Enter or update your actual buying price even while masked—saved privately in Firestore only for {PRIMARY_OWNER_EMAIL}.
+                  </p>
+                </div>
+
+                <div className="rounded-lg border border-stone-200 dark:border-stone-800 bg-white dark:bg-[#1C1B19] overflow-x-auto">
+                  <table className="w-full text-left border-collapse text-sm">
+                    <thead>
+                      <tr className="border-b border-stone-200 dark:border-stone-800 text-xs uppercase tracking-wider text-stone-500 dark:text-stone-400">
+                        <th className="py-3 px-4">Handbag</th>
+                        <th className="py-3 px-4 text-right">Selling Price</th>
+                        <th className="py-3 px-4">My Actual Buying Price (₹)</th>
+                        <th className="py-3 px-4 text-right">Profit / Bag</th>
+                        <th className="py-3 px-4 text-right">Margin</th>
+                        <th className="py-3 px-4 text-right">Stock Profit</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-stone-100 dark:divide-stone-800">
+                      {allProducts.map((p) => {
+                        const savedCost = ownerCosts[p.id];
+                        const draftCost =
+                          costDrafts[p.id] ?? (savedCost !== undefined ? String(savedCost) : '');
+                        const isDirty =
+                          costDrafts[p.id] !== undefined &&
+                          costDrafts[p.id].trim() !==
+                            (savedCost !== undefined ? String(savedCost) : '');
+                        const isSavingRow = Boolean(savingCostIds[p.id]);
+                        const activeNumericCost =
+                          draftCost.trim() !== '' && Number.isFinite(Number(draftCost))
+                            ? Number(draftCost)
+                            : savedCost;
+
+                        const unitProfit =
+                          activeNumericCost !== undefined ? p.price - activeNumericCost : null;
+                        const upiNetProfit =
+                          unitProfit !== null ? Math.max(0, p.price - 20) - activeNumericCost! : null;
+                        const marginPct =
+                          unitProfit !== null && p.price > 0 ? (unitProfit / p.price) * 100 : null;
+                        const stockProfit =
+                          unitProfit !== null ? unitProfit * p.stock : null;
+
+                        return (
+                          <tr
+                            key={p.id}
+                            className="hover:bg-stone-50/70 dark:hover:bg-stone-800/30 transition-colors"
+                          >
+                            <td className="py-3 px-4">
+                              <div className="flex items-center gap-3 min-w-[210px]">
+                                <div className="w-11 h-9 rounded overflow-hidden bg-stone-100 dark:bg-stone-800 shrink-0">
+                                  <SafeImage
+                                    src={p.imageUrl}
+                                    alt={p.title}
+                                    className="w-full h-full object-cover"
+                                  />
+                                </div>
+                                <div className="min-w-0">
+                                  <p className="font-medium text-[#171614] dark:text-[#F2EFE9] truncate max-w-[220px]">
+                                    {p.title}
+                                  </p>
+                                  <p className="font-mono-tabular text-[11px] text-stone-500">
+                                    Stock: {p.stock} · {p.active ? 'Live' : 'Hidden'}
+                                  </p>
+                                </div>
+                              </div>
+                            </td>
+
+                            <td className="py-3 px-4 text-right font-mono-tabular whitespace-nowrap">
+                              ₹{p.price.toLocaleString('en-IN')}
+                            </td>
+
+                            <td className="py-3 px-4">
+                              <div className="flex items-center gap-1.5 min-w-[180px]">
+                                <input
+                                  type={isCostVisible ? 'number' : 'password'}
+                                  inputMode="decimal"
+                                  min={0}
+                                  max={500000}
+                                  step="any"
+                                  autoComplete="off"
+                                  aria-label={`Actual buying price for ${p.title}`}
+                                  value={draftCost}
+                                  disabled={isSavingRow}
+                                  placeholder={isCostVisible ? 'Set cost' : '••••'}
+                                  onChange={(e) => {
+                                    const clean = e.target.value.replace(/[^0-9.]/g, '');
+                                    setCostDrafts((prev) => ({
+                                      ...prev,
+                                      [p.id]: clean,
+                                    }));
+                                  }}
+                                  onKeyDown={(e) => {
+                                    if (e.key === 'Enter') {
+                                      e.preventDefault();
+                                      void handleSaveRowCost(p.id);
+                                    }
+                                  }}
+                                  className="w-28 px-2.5 py-1.5 text-xs font-mono-tabular rounded-md border border-stone-200 dark:border-stone-700 bg-[#FAF9F6] dark:bg-[#121211] text-[#171614] dark:text-[#F2EFE9]"
+                                />
+                                <button
+                                  type="button"
+                                  disabled={isSavingRow || !isDirty}
+                                  onClick={() => void handleSaveRowCost(p.id)}
+                                  className={`px-2.5 py-1.5 rounded-md text-xs font-semibold transition-colors cursor-pointer ${
+                                    isDirty
+                                      ? 'bg-[#9E3A2B] dark:bg-[#D46A57] text-white dark:text-[#121211]'
+                                      : 'border border-stone-200 dark:border-stone-700 text-stone-400 opacity-60 cursor-default'
+                                  }`}
+                                >
+                                  {isSavingRow ? '...' : 'Save'}
+                                </button>
+                              </div>
+                            </td>
+
+                            <td className="py-3 px-4 text-right whitespace-nowrap">
+                              {unitProfit === null ? (
+                                <span className="text-xs text-stone-400">Not set</span>
+                              ) : !isCostVisible ? (
+                                <span className="font-mono-tabular text-xs text-stone-500">
+                                  ₹ ••••
+                                </span>
+                              ) : (
+                                <div>
+                                  <span
+                                    className={`font-mono-tabular font-semibold ${
+                                      unitProfit >= 0
+                                        ? 'text-emerald-700 dark:text-emerald-400'
+                                        : 'text-red-600 dark:text-red-400'
+                                    }`}
+                                  >
+                                    {unitProfit >= 0 ? '+' : ''}₹
+                                    {unitProfit.toLocaleString('en-IN', {
+                                      maximumFractionDigits: 2,
+                                    })}
+                                  </span>
+                                  {upiNetProfit !== null && (
+                                    <p className="font-mono-tabular text-[10px] text-stone-500 dark:text-stone-400">
+                                      UPI (-₹20): {upiNetProfit >= 0 ? '+' : ''}₹
+                                      {upiNetProfit.toLocaleString('en-IN', {
+                                        maximumFractionDigits: 2,
+                                      })}
+                                    </p>
+                                  )}
+                                </div>
+                              )}
+                            </td>
+
+                            <td className="py-3 px-4 text-right font-mono-tabular whitespace-nowrap">
+                              {marginPct === null ? (
+                                <span className="text-xs text-stone-400">—</span>
+                              ) : !isCostVisible ? (
+                                <span className="text-xs text-stone-500">••%</span>
+                              ) : (
+                                <span
+                                  className={
+                                    marginPct >= 0
+                                      ? 'text-emerald-700 dark:text-emerald-400 font-medium'
+                                      : 'text-red-600 dark:text-red-400 font-medium'
+                                  }
+                                >
+                                  {marginPct.toFixed(1)}%
+                                </span>
+                              )}
+                            </td>
+
+                            <td className="py-3 px-4 text-right font-mono-tabular whitespace-nowrap">
+                              {stockProfit === null ? (
+                                <span className="text-xs text-stone-400">—</span>
+                              ) : !isCostVisible ? (
+                                <span className="text-xs text-stone-500">₹ •••••</span>
+                              ) : (
+                                <span className="text-[#171614] dark:text-[#F2EFE9] font-medium">
+                                  {stockProfit >= 0 ? '+' : ''}₹
+                                  {stockProfit.toLocaleString('en-IN', {
+                                    maximumFractionDigits: 2,
+                                  })}
+                                </span>
+                              )}
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              </section>
+
+              {/* Section 2: Order-by-Order Actual Profit Breakdown */}
+              <section className="space-y-4">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div>
+                    <h2 className="font-display text-xl font-semibold">
+                      Actual Profit on Every Order ({filteredProfitOrders.length})
+                    </h2>
+                    <p className="text-xs text-stone-500 dark:text-stone-400 mt-0.5">
+                      Item revenue (after any ₹20 UPI discount, excluding shipping) minus your actual buying cost.
+                    </p>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2">
+                    <div className="relative sm:w-60">
+                      <Search className="w-4 h-4 text-stone-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                      <input
+                        type="text"
+                        value={profitSearch}
+                        onChange={(e) => setProfitSearch(e.target.value)}
+                        placeholder="Search order ID or buyer..."
+                        className="w-full pl-9 pr-3 py-1.5 text-xs rounded-md border border-stone-200 dark:border-stone-800 bg-white dark:bg-[#1C1B19]"
+                      />
+                    </div>
+
+                    {(['Active', 'Delivered', 'All'] as const).map((filterKey) => (
+                      <button
+                        key={filterKey}
+                        type="button"
+                        onClick={() => setProfitOrderFilter(filterKey)}
+                        className={`px-3 py-1.5 text-xs font-medium rounded-md border cursor-pointer ${
+                          profitOrderFilter === filterKey
+                            ? 'border-[#9E3A2B] dark:border-[#D46A57] bg-[#9E3A2B] dark:bg-[#D46A57] text-white dark:text-[#121211]'
+                            : 'border-stone-200 dark:border-stone-700 text-stone-600 dark:text-stone-300'
+                        }`}
+                      >
+                        {filterKey}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {filteredProfitOrders.length === 0 ? (
+                  <div className="p-8 text-center rounded-lg border border-stone-200 dark:border-stone-800 bg-white dark:bg-[#1C1B19] text-sm text-stone-500">
+                    No matching orders found for this view.
+                  </div>
+                ) : (
+                  <div className="rounded-lg border border-stone-200 dark:border-stone-800 bg-white dark:bg-[#1C1B19] overflow-x-auto">
+                    <table className="w-full text-left border-collapse text-sm">
+                      <thead>
+                        <tr className="border-b border-stone-200 dark:border-stone-800 text-xs uppercase tracking-wider text-stone-500 dark:text-stone-400">
+                          <th className="py-3 px-4">Order &amp; Buyer</th>
+                          <th className="py-3 px-4">Status</th>
+                          <th className="py-3 px-4 text-right">Item Revenue</th>
+                          <th className="py-3 px-4 text-right">Shipping</th>
+                          <th className="py-3 px-4 text-right">Buying Cost</th>
+                          <th className="py-3 px-4 text-right">Final Actual Profit</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-stone-100 dark:divide-stone-800">
+                        {filteredProfitOrders.map(
+                          ({
+                            order,
+                            itemRevenue,
+                            totalCost,
+                            netProfit,
+                            marginPct,
+                            costStatus,
+                          }) => (
+                            <tr
+                              key={order.id}
+                              className="hover:bg-stone-50/70 dark:hover:bg-stone-800/30 transition-colors"
+                            >
+                              <td className="py-3 px-4">
+                                <div className="min-w-[200px]">
+                                  <p className="font-mono-tabular text-xs font-semibold text-[#171614] dark:text-[#F2EFE9]">
+                                    {order.id}
+                                  </p>
+                                  <p className="text-xs text-stone-600 dark:text-stone-300">
+                                    {order.customerName} · {order.paymentMethod} ({order.itemCount}{' '}
+                                    {order.itemCount === 1 ? 'bag' : 'bags'})
+                                  </p>
+                                  <p className="text-[11px] text-stone-400 line-clamp-1 max-w-[280px]">
+                                    {order.itemsSummary}
+                                  </p>
+                                </div>
+                              </td>
+
+                              <td className="py-3 px-4 whitespace-nowrap">
+                                <span className="text-xs px-2 py-0.5 rounded bg-[#9E3A2B]/10 dark:bg-[#D46A57]/15 text-[#9E3A2B] dark:text-[#D46A57] font-semibold">
+                                  {order.status}
+                                </span>
+                              </td>
+
+                              <td className="py-3 px-4 text-right font-mono-tabular whitespace-nowrap">
+                                {isCostVisible
+                                  ? `₹${itemRevenue.toLocaleString('en-IN')}`
+                                  : '₹ ••••'}
+                              </td>
+
+                              <td className="py-3 px-4 text-right font-mono-tabular text-xs text-stone-500 whitespace-nowrap">
+                                {order.shippingAmount === 0
+                                  ? 'Free'
+                                  : `₹${order.shippingAmount.toLocaleString('en-IN')}`}
+                              </td>
+
+                              <td className="py-3 px-4 text-right font-mono-tabular whitespace-nowrap">
+                                {costStatus === 'loading' ? (
+                                  <span className="text-xs text-stone-400">Loading...</span>
+                                ) : costStatus === 'missing' ? (
+                                  <span className="text-xs text-amber-600 dark:text-amber-400">
+                                    Cost missing
+                                  </span>
+                                ) : !isCostVisible ? (
+                                  <span className="text-xs text-stone-500">₹ ••••</span>
+                                ) : (
+                                  `₹${(totalCost ?? 0).toLocaleString('en-IN', {
+                                    maximumFractionDigits: 2,
+                                  })}`
+                                )}
+                              </td>
+
+                              <td className="py-3 px-4 text-right font-mono-tabular whitespace-nowrap">
+                                {costStatus !== 'ready' ? (
+                                  <span className="text-xs text-stone-400">—</span>
+                                ) : !isCostVisible ? (
+                                  <span className="text-xs text-stone-500">₹ ••••</span>
+                                ) : (
+                                  <div>
+                                    <span
+                                      className={`font-semibold ${
+                                        (netProfit ?? 0) >= 0
+                                          ? 'text-emerald-700 dark:text-emerald-400'
+                                          : 'text-red-600 dark:text-red-400'
+                                      }`}
+                                    >
+                                      {(netProfit ?? 0) >= 0 ? '+' : ''}₹
+                                      {(netProfit ?? 0).toLocaleString('en-IN', {
+                                        maximumFractionDigits: 2,
+                                      })}
+                                    </span>
+                                    <p className="text-[10px] text-stone-500 dark:text-stone-400">
+                                      {(marginPct ?? 0).toFixed(1)}% margin
+                                    </p>
+                                  </div>
+                                )}
+                              </td>
+                            </tr>
+                          )
+                        )}
                       </tbody>
                     </table>
                   </div>
