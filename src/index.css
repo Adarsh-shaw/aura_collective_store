@@ -45,3 +45,24 @@
     scroll-behavior: auto;
   }
 }
+
+@media print {
+  body * {
+    visibility: hidden !important;
+  }
+  #printable-bill-sheet,
+  #printable-bill-sheet * {
+    visibility: visible !important;
+  }
+  #printable-bill-sheet {
+    position: fixed !important;
+    inset: 0 !important;
+    width: 100% !important;
+    max-width: 100% !important;
+    margin: 0 !important;
+    padding: 16px !important;
+    background: #ffffff !important;
+    color: #171614 !important;
+    box-shadow: none !important;
+  }
+}

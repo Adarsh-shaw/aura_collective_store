@@ -1,9 +1,12 @@
 import { useState } from 'react';
-import { Heart, LogOut, Mail, Package, X } from 'lucide-react';
+import { CheckCircle2, Heart, LogOut, Mail, Package, ReceiptText, X } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
 import { useStore } from '../context/StoreContext';
 import { STORE_CONTACT_EMAIL } from '../data/catalog';
 import { useViewport } from '../hooks/useViewport';
+import { getOrderPaymentReference, isOrderPaymentVerified } from '../lib/orderIds';
+import type { Order, OrderItem } from '../types/store';
+import { BillModal } from './BillModal';
 import { SafeImage } from './SafeImage';
 
 export function OrdersModal() {
@@ -17,6 +20,7 @@ export function OrdersModal() {
     signOutUser,
     orders,
     cancelOrder,
+    fetchOrderItems,
     wishlist,
     products,
     setActiveProduct,
@@ -24,8 +28,25 @@ export function OrdersModal() {
 
   const { isMobile } = useViewport();
   const [tab, setTab] = useState<'orders' | 'wishlist'>('orders');
+  const [billOrder, setBillOrder] = useState<Order | null>(null);
+  const [billItems, setBillItems] = useState<OrderItem[] | undefined>(undefined);
+  const [billLoading, setBillLoading] = useState(false);
 
   if (!isOrdersOpen) return null;
+
+  const handleOpenBill = async (order: Order) => {
+    setBillOrder(order);
+    setBillItems(undefined);
+    setBillLoading(true);
+    try {
+      const items = await fetchOrderItems(order.id);
+      setBillItems(items);
+    } catch {
+      setBillItems([]);
+    } finally {
+      setBillLoading(false);
+    }
+  };
 
   return (
     <AnimatePresence>
@@ -154,75 +175,96 @@ export function OrdersModal() {
                 </div>
               ) : (
                 <div className="space-y-4">
-                  {orders.map((order) => (
-                    <div
-                      key={order.id}
-                      className="p-4 rounded-lg bg-white dark:bg-[#1C1B19] border border-stone-200 dark:border-stone-800 space-y-3"
-                    >
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <div>
-                          <p className="font-mono-tabular text-xs font-semibold text-[#171614] dark:text-[#F2EFE9]">
-                            {order.id}
-                          </p>
-                          <p className="text-xs text-stone-500 dark:text-stone-400">
-                            {order.customerName} · {order.city} ·{' '}
-                            {order.paymentMethod === 'UPI' ? 'Online Payment (UPI)' : order.paymentMethod}
-                          </p>
+                  {orders.map((order) => {
+                    const paymentRef = getOrderPaymentReference(order);
+                    const verified = isOrderPaymentVerified(order);
+                    return (
+                      <div
+                        key={order.id}
+                        className="p-4 rounded-lg bg-white dark:bg-[#1C1B19] border border-stone-200 dark:border-stone-800 space-y-3"
+                      >
+                        <div className="flex flex-wrap items-start justify-between gap-2">
+                          <div className="space-y-1">
+                            <p className="font-mono-tabular text-xs font-semibold text-[#171614] dark:text-[#F2EFE9] break-all">
+                              {order.id}
+                            </p>
+                            <div className="flex flex-wrap items-center gap-2 text-[11px]">
+                              <span className="px-2 py-0.5 rounded bg-stone-100 dark:bg-stone-800 font-mono-tabular font-medium text-stone-700 dark:text-stone-300">
+                                {order.paymentMethod === 'UPI' ? 'Online ID' : 'Offline ID'}: {paymentRef}
+                              </span>
+                              {verified ? (
+                                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-emerald-50 dark:bg-emerald-950/30 text-emerald-700 dark:text-emerald-400 font-semibold">
+                                  <CheckCircle2 className="w-3 h-3" />
+                                  <span>Payment Verified</span>
+                                </span>
+                              ) : (
+                                order.status !== 'Cancelled' && (
+                                  <span className="text-amber-700 dark:text-amber-400 font-medium">
+                                    Payment Verification Pending
+                                  </span>
+                                )
+                              )}
+                            </div>
+                            <p className="text-xs text-stone-500 dark:text-stone-400">
+                              {order.customerName} · {order.city} ·{' '}
+                              {order.paymentMethod === 'UPI' ? 'Online Payment (UPI)' : 'Cash on Delivery (Offline)'}
+                            </p>
+                          </div>
+                          <div className="text-right shrink-0">
+                            <span className="text-xs font-semibold text-[#9E3A2B] dark:text-[#D46A57]">
+                              Status: {order.status}
+                            </span>
+                            <p className="font-mono-tabular text-sm font-semibold text-[#171614] dark:text-[#F2EFE9]">
+                              ₹{order.totalAmount.toLocaleString('en-IN')}
+                            </p>
+                          </div>
                         </div>
-                        <div className="text-right">
-                          <span className="text-xs font-semibold text-[#9E3A2B] dark:text-[#D46A57]">
-                            Status: {order.status}
-                          </span>
-                          <p className="font-mono-tabular text-sm font-semibold text-[#171614] dark:text-[#F2EFE9]">
-                            ₹{order.totalAmount.toLocaleString('en-IN')}
-                          </p>
-                        </div>
-                      </div>
 
-                      <p className="text-xs text-stone-600 dark:text-stone-300">
-                        {order.itemsSummary}
-                      </p>
+                        <p className="text-xs text-stone-600 dark:text-stone-300">
+                          {order.itemsSummary}
+                        </p>
 
-                      <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-stone-100 dark:border-stone-800 text-xs">
-                        {order.status === 'Placed' ? (
-                          <>
-                            <button
-                              type="button"
-                              onClick={() => void cancelOrder(order.id)}
-                              className="font-medium text-red-600 dark:text-red-400 hover:underline cursor-pointer"
-                            >
-                              Cancel Order
-                            </button>
-                            <span className="text-stone-500 dark:text-stone-400 inline-flex items-center gap-1.5">
-                              <span>Need changes or follow-up order?</span>
-                              <a
-                                href={`mailto:${STORE_CONTACT_EMAIL}?subject=${encodeURIComponent(`Order Inquiry: ${order.id}`)}`}
-                                className="inline-flex items-center gap-1 font-medium text-[#9E3A2B] dark:text-[#D46A57] hover:underline"
+                        <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-stone-100 dark:border-stone-800 text-xs">
+                          <div className="flex flex-wrap items-center gap-2">
+                            {verified && (
+                              <button
+                                type="button"
+                                onClick={() => void handleOpenBill(order)}
+                                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-[#171614] dark:bg-[#F2EFE9] text-white dark:text-[#171614] text-xs font-semibold hover:opacity-90 transition-opacity cursor-pointer"
                               >
-                                <Mail className="w-3 h-3" />
-                                <span>{STORE_CONTACT_EMAIL}</span>
-                              </a>
-                            </span>
-                          </>
-                        ) : (
-                          <div className="w-full flex flex-wrap items-center justify-between gap-2 text-stone-500 dark:text-stone-400">
-                            <span>
-                              {order.status === 'Cancelled'
-                                ? 'Order cancelled. To reorder or ask a question:'
-                                : `Order announced by studio (${order.status}). To modify or place another order:`}
-                            </span>
+                                <ReceiptText className="w-3.5 h-3.5" />
+                                <span>View Bill / Cash Memo</span>
+                              </button>
+                            )}
+                            {order.status === 'Placed' && (
+                              <button
+                                type="button"
+                                onClick={() => void cancelOrder(order.id)}
+                                className="font-medium text-red-600 dark:text-red-400 hover:underline cursor-pointer"
+                              >
+                                Cancel Order
+                              </button>
+                            )}
+                          </div>
+
+                          <div className="flex flex-wrap items-center gap-1.5 text-stone-500 dark:text-stone-400">
+                            {!verified && order.status !== 'Cancelled' && (
+                              <span className="text-[11px] mr-1">
+                                Bill unlocks after verification ·
+                              </span>
+                            )}
                             <a
-                              href={`mailto:${STORE_CONTACT_EMAIL}?subject=${encodeURIComponent(`Order Support: ${order.id}`)}`}
+                              href={`mailto:${STORE_CONTACT_EMAIL}?subject=${encodeURIComponent(`Order Inquiry: ${order.id}`)}`}
                               className="inline-flex items-center gap-1 font-medium text-[#9E3A2B] dark:text-[#D46A57] hover:underline"
                             >
                               <Mail className="w-3 h-3" />
                               <span>{STORE_CONTACT_EMAIL}</span>
                             </a>
                           </div>
-                        )}
+                        </div>
                       </div>
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
               )
             ) : wishlist.length === 0 ? (
@@ -271,6 +313,13 @@ export function OrdersModal() {
           </div>
         </motion.div>
       </div>
+
+      <BillModal
+        order={billOrder}
+        items={billItems}
+        loadingItems={billLoading}
+        onClose={() => setBillOrder(null)}
+      />
     </AnimatePresence>
   );
 }

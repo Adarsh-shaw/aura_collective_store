@@ -133,8 +133,8 @@ service cloud.firestore {
         ])
         && data.keys().hasOnly([
           'id', 'userId', 'customerName', 'phone', 'address', 'city', 'postalCode',
-          'paymentMethod', 'promoCode', 'discountAmount', 'shippingAmount', 'totalAmount',
-          'itemCount', 'itemsSummary', 'status', 'createdAt', 'updatedAt'
+          'paymentMethod', 'paymentReference', 'promoCode', 'discountAmount', 'shippingAmount', 'totalAmount',
+          'itemCount', 'itemsSummary', 'status', 'paymentVerified', 'paymentVerifiedAt', 'createdAt', 'updatedAt'
         ])
         && isValidId(data.id)
         && isValidId(data.userId)
@@ -144,6 +144,7 @@ service cloud.firestore {
         && data.city is string && data.city.size() >= 2 && data.city.size() <= 80
         && data.postalCode is string && data.postalCode.size() >= 4 && data.postalCode.size() <= 16
         && data.paymentMethod in ['COD', 'UPI', 'Card']
+        && (!('paymentReference' in data) || (data.paymentReference is string && data.paymentReference.size() >= 3 && data.paymentReference.size() <= 48 && data.paymentReference.matches('^[a-zA-Z0-9_\\-]+$')))
         && (!('promoCode' in data) || (data.promoCode is string && data.promoCode.size() <= 32))
         && data.discountAmount is number && data.discountAmount >= 0 && data.discountAmount <= 500000
         && data.shippingAmount is number && data.shippingAmount >= 0 && data.shippingAmount <= 10000
@@ -151,6 +152,8 @@ service cloud.firestore {
         && data.itemCount is int && data.itemCount >= 1 && data.itemCount <= 50
         && data.itemsSummary is string && data.itemsSummary.size() >= 2 && data.itemsSummary.size() <= 600
         && data.status in ['Placed', 'Crafting', 'Dispatched', 'Delivered', 'Cancelled']
+        && (!('paymentVerified' in data) || data.paymentVerified is bool)
+        && (!('paymentVerifiedAt' in data) || data.paymentVerifiedAt is timestamp)
         && data.createdAt is timestamp
         && data.updatedAt == request.time;
     }
@@ -254,6 +257,8 @@ service cloud.firestore {
         && incoming().id == orderId
         && incoming().userId == request.auth.uid
         && incoming().status == 'Placed'
+        && (!('paymentVerified' in incoming()) || incoming().paymentVerified == false)
+        && !('paymentVerifiedAt' in incoming())
         && incoming().createdAt == request.time;
       allow update: if isVerifiedUser()
         && isValidId(orderId)

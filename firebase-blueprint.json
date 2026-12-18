@@ -223,6 +223,11 @@
           "type": "string",
           "enum": ["COD", "UPI", "Card"]
         },
+        "paymentReference": {
+          "type": "string",
+          "maxLength": 48,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
         "promoCode": {
           "type": "string",
           "maxLength": 32
@@ -246,6 +251,13 @@
         "status": {
           "type": "string",
           "enum": ["Placed", "Crafting", "Dispatched", "Delivered", "Cancelled"]
+        },
+        "paymentVerified": {
+          "type": "boolean"
+        },
+        "paymentVerifiedAt": {
+          "type": "string",
+          "format": "date-time"
         },
         "createdAt": {
           "type": "string",

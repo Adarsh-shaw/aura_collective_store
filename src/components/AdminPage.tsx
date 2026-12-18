@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
   Check,
+  CheckCircle2,
   Eye,
   EyeOff,
   ImagePlus,
@@ -16,6 +17,7 @@ import {
   Phone,
   Plus,
   PlusCircle,
+  ReceiptText,
   Search,
   ShieldAlert,
   ShieldCheck,
@@ -40,6 +42,7 @@ import {
   isGoogleDriveImageUrl,
   normalizeProductImageUrl,
 } from '../lib/imageUrl';
+import { getOrderPaymentReference, isOrderPaymentVerified } from '../lib/orderIds';
 import {
   BLUEPRINT_LIMITS,
   type CategoryName,
@@ -48,6 +51,7 @@ import {
   type OrderStatus,
   type Product,
 } from '../types/store';
+import { BillModal } from './BillModal';
 import { SafeImage } from './SafeImage';
 
 type AdminTab = 'upload' | 'inventory' | 'orders' | 'access' | 'owner-profit';
@@ -161,6 +165,7 @@ export function AdminPage() {
     deleteProduct,
     orders,
     updateOrderStatusAsAdmin,
+    verifyOrderPaymentAsAdmin,
     fetchOrderItems,
     showToast,
   } = useStore();
@@ -188,6 +193,8 @@ export function AdminPage() {
   const [orderStatusFilter, setOrderStatusFilter] = useState<OrderStatus | 'All'>('All');
   const [orderItemsMap, setOrderItemsMap] = useState<Record<string, OrderItem[]>>({});
   const fetchingOrdersRef = useRef<Set<string>>(new Set());
+  const [billOrderId, setBillOrderId] = useState<string | null>(null);
+  const [verifyingOrderId, setVerifyingOrderId] = useState<string | null>(null);
 
   const [accessSearch, setAccessSearch] = useState('');
   const [accessRoleFilter, setAccessRoleFilter] = useState<'All' | 'Admins' | 'Customers'>('All');
@@ -290,6 +297,7 @@ export function AdminPage() {
       const qOk =
         !q ||
         o.id.toLowerCase().includes(q) ||
+        getOrderPaymentReference(o).toLowerCase().includes(q) ||
         o.customerName.toLowerCase().includes(q) ||
         o.phone.toLowerCase().includes(q) ||
         o.city.toLowerCase().includes(q) ||
@@ -428,6 +436,7 @@ export function AdminPage() {
       const qOk =
         !q ||
         order.id.toLowerCase().includes(q) ||
+        getOrderPaymentReference(order).toLowerCase().includes(q) ||
         order.customerName.toLowerCase().includes(q) ||
         order.itemsSummary.toLowerCase().includes(q);
       return statusOk && qOk;
@@ -1905,6 +1914,9 @@ export function AdminPage() {
                     const lineItems = orderItemsMap[order.id];
                     const subtotalBeforePromo =
                       order.totalAmount + order.discountAmount - order.shippingAmount;
+                    const paymentRef = getOrderPaymentReference(order);
+                    const verified = isOrderPaymentVerified(order);
+                    const verifying = verifyingOrderId === order.id;
 
                     return (
                       <article
@@ -1914,13 +1926,28 @@ export function AdminPage() {
                         {/* Order Header Strip */}
                         <div className="px-5 py-4 bg-stone-50/70 dark:bg-[#171614] border-b border-stone-200 dark:border-stone-800 flex flex-wrap items-center justify-between gap-4">
                           <div className="space-y-1">
-                            <div className="flex flex-wrap items-center gap-2.5">
-                              <span className="font-mono-tabular text-sm font-semibold text-[#171614] dark:text-[#F2EFE9]">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className="font-mono-tabular text-sm font-semibold text-[#171614] dark:text-[#F2EFE9] break-all">
                                 {order.id}
                               </span>
                               <span className="text-xs px-2 py-0.5 rounded bg-[#9E3A2B]/10 dark:bg-[#D46A57]/15 text-[#9E3A2B] dark:text-[#D46A57] font-semibold">
                                 {order.status}
                               </span>
+                              <span className="text-[11px] px-2 py-0.5 rounded bg-stone-200/70 dark:bg-stone-800 font-mono-tabular font-medium text-stone-700 dark:text-stone-300">
+                                {order.paymentMethod === 'UPI' ? 'Online ID' : 'Offline ID'}: {paymentRef}
+                              </span>
+                              {verified ? (
+                                <span className="inline-flex items-center gap-1 text-[11px] px-2 py-0.5 rounded bg-emerald-50 dark:bg-emerald-950/30 text-emerald-700 dark:text-emerald-400 font-semibold">
+                                  <CheckCircle2 className="w-3 h-3" />
+                                  <span>Payment Verified</span>
+                                </span>
+                              ) : (
+                                order.status !== 'Cancelled' && (
+                                  <span className="text-[11px] px-2 py-0.5 rounded bg-amber-50 dark:bg-amber-950/30 text-amber-700 dark:text-amber-400 font-medium">
+                                    Payment Pending
+                                  </span>
+                                )
+                              )}
                             </div>
                             <p className="text-xs text-stone-500 dark:text-stone-400">
                               Placed: {formatDateTime(order.createdAt)}
@@ -1928,8 +1955,8 @@ export function AdminPage() {
                             </p>
                           </div>
 
-                          <div className="flex items-center gap-3">
-                            <div className="text-right">
+                          <div className="flex flex-wrap items-center gap-2.5">
+                            <div className="text-right mr-1">
                               <p className="text-[11px] uppercase tracking-wider text-stone-500">
                                 Order Total
                               </p>
@@ -1937,6 +1964,34 @@ export function AdminPage() {
                                 ₹{order.totalAmount.toLocaleString('en-IN')}
                               </p>
                             </div>
+                            {!verified && order.status !== 'Cancelled' && (
+                              <button
+                                type="button"
+                                disabled={verifying}
+                                onClick={async () => {
+                                  setVerifyingOrderId(order.id);
+                                  try {
+                                    await verifyOrderPaymentAsAdmin(order.id, true);
+                                  } finally {
+                                    setVerifyingOrderId(null);
+                                  }
+                                }}
+                                className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-md bg-emerald-700 hover:bg-emerald-800 text-white disabled:opacity-50 cursor-pointer"
+                              >
+                                <CheckCircle2 className="w-3.5 h-3.5" />
+                                <span>{verifying ? 'Verifying...' : 'Verify Payment'}</span>
+                              </button>
+                            )}
+                            {verified && (
+                              <button
+                                type="button"
+                                onClick={() => setBillOrderId(order.id)}
+                                className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-md bg-[#171614] dark:bg-[#F2EFE9] text-white dark:text-[#171614] hover:opacity-90 cursor-pointer"
+                              >
+                                <ReceiptText className="w-3.5 h-3.5" />
+                                <span>View / Print Bill</span>
+                              </button>
+                            )}
                             <select
                               aria-label={`Update status for ${order.id}`}
                               value={order.status}
@@ -1999,10 +2054,16 @@ export function AdminPage() {
                               <span>Method</span>
                               <span className="font-semibold text-[#171614] dark:text-[#F2EFE9]">
                                 {order.paymentMethod === 'COD'
-                                  ? 'Cash on Delivery'
+                                  ? 'Cash on Delivery (Offline)'
                                   : order.paymentMethod === 'UPI'
                                   ? 'Online Payment (UPI)'
                                   : order.paymentMethod}
+                              </span>
+                            </div>
+                            <div className="flex justify-between text-stone-600 dark:text-stone-300">
+                              <span>{order.paymentMethod === 'UPI' ? 'Online Payment ID' : 'Offline ID'}</span>
+                              <span className="font-mono-tabular font-semibold text-[#9E3A2B] dark:text-[#D46A57]">
+                                {paymentRef}
                               </span>
                             </div>
                             <div className="flex justify-between text-stone-600 dark:text-stone-300">
@@ -2744,13 +2805,13 @@ export function AdminPage() {
                               className="hover:bg-stone-50/70 dark:hover:bg-stone-800/30 transition-colors"
                             >
                               <td className="py-3 px-4">
-                                <div className="min-w-[200px]">
-                                  <p className="font-mono-tabular text-xs font-semibold text-[#171614] dark:text-[#F2EFE9]">
+                                <div className="min-w-[220px]">
+                                  <p className="font-mono-tabular text-xs font-semibold text-[#171614] dark:text-[#F2EFE9] break-all">
                                     {order.id}
                                   </p>
                                   <p className="text-xs text-stone-600 dark:text-stone-300">
-                                    {order.customerName} · {order.paymentMethod} ({order.itemCount}{' '}
-                                    {order.itemCount === 1 ? 'bag' : 'bags'})
+                                    {order.customerName} · {order.paymentMethod} ({getOrderPaymentReference(order)}) ·{' '}
+                                    {order.itemCount} {order.itemCount === 1 ? 'bag' : 'bags'}
                                   </p>
                                   <p className="text-[11px] text-stone-400 line-clamp-1 max-w-[280px]">
                                     {order.itemsSummary}
@@ -2759,9 +2820,21 @@ export function AdminPage() {
                               </td>
 
                               <td className="py-3 px-4 whitespace-nowrap">
-                                <span className="text-xs px-2 py-0.5 rounded bg-[#9E3A2B]/10 dark:bg-[#D46A57]/15 text-[#9E3A2B] dark:text-[#D46A57] font-semibold">
-                                  {order.status}
-                                </span>
+                                <div className="flex flex-col items-start gap-1">
+                                  <span className="text-xs px-2 py-0.5 rounded bg-[#9E3A2B]/10 dark:bg-[#D46A57]/15 text-[#9E3A2B] dark:text-[#D46A57] font-semibold">
+                                    {order.status}
+                                  </span>
+                                  {isOrderPaymentVerified(order) && (
+                                    <button
+                                      type="button"
+                                      onClick={() => setBillOrderId(order.id)}
+                                      className="inline-flex items-center gap-1 text-[11px] font-medium text-emerald-700 dark:text-emerald-400 hover:underline cursor-pointer"
+                                    >
+                                      <ReceiptText className="w-3 h-3" />
+                                      <span>Verified Bill</span>
+                                    </button>
+                                  )}
+                                </div>
                               </td>
 
                               <td className="py-3 px-4 text-right font-mono-tabular whitespace-nowrap">
@@ -2829,6 +2902,20 @@ export function AdminPage() {
           )}
         </main>
       </div>
+
+      {(() => {
+        const activeBillOrder = billOrderId
+          ? orders.find((o) => o.id === billOrderId) ?? null
+          : null;
+        return (
+          <BillModal
+            order={activeBillOrder}
+            items={activeBillOrder ? orderItemsMap[activeBillOrder.id] : undefined}
+            loadingItems={Boolean(activeBillOrder && !orderItemsMap[activeBillOrder.id])}
+            onClose={() => setBillOrderId(null)}
+          />
+        );
+      })()}
     </div>
   );
 }

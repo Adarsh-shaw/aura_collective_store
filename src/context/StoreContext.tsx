@@ -35,6 +35,7 @@ import {
   OperationType,
 } from '../lib/firebase';
 import { isGoogleDriveFolderUrl, normalizeProductImageUrl } from '../lib/imageUrl';
+import { generatePaymentReference, generateUniqueOrderId } from '../lib/orderIds';
 import {
   BLUEPRINT_LIMITS,
   type CartItem,
@@ -57,6 +58,7 @@ interface CheckoutPayload {
   city: string;
   postalCode: string;
   paymentMethod: PaymentMethod;
+  paymentReference?: string;
   paymentScreenshotName?: string;
 }
 
@@ -112,6 +114,7 @@ interface StoreContextValue {
   placeOrder: (payload: CheckoutPayload) => Promise<Order>;
   cancelOrder: (orderId: string) => Promise<void>;
   updateOrderStatusAsAdmin: (orderId: string, status: OrderStatus) => Promise<void>;
+  verifyOrderPaymentAsAdmin: (orderId: string, verified: boolean) => Promise<void>;
   fetchOrderItems: (orderId: string) => Promise<OrderItem[]>;
 
   // Reviews (Real-Time Synced)
@@ -869,6 +872,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
               city: String(data.city || ''),
               postalCode: String(data.postalCode || ''),
               paymentMethod: (data.paymentMethod || 'COD') as PaymentMethod,
+              paymentReference: data.paymentReference ? String(data.paymentReference) : undefined,
               promoCode: data.promoCode ? String(data.promoCode) : undefined,
               discountAmount: Number(data.discountAmount || 0),
               shippingAmount: Number(data.shippingAmount || 0),
@@ -876,6 +880,8 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
               itemCount: Number(data.itemCount || 1),
               itemsSummary: String(data.itemsSummary || ''),
               status: (data.status || 'Placed') as OrderStatus,
+              paymentVerified: typeof data.paymentVerified === 'boolean' ? data.paymentVerified : undefined,
+              paymentVerifiedAt: toDate(data.paymentVerifiedAt),
               createdAt: toDate(data.createdAt),
               updatedAt: toDate(data.updatedAt),
             };
@@ -1372,6 +1378,16 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       50,
       cart.reduce((sum, item) => sum + item.quantity, 0)
     );
+    const cleanProvidedRef = payload.paymentReference
+      ?.trim()
+      .replace(/[^a-zA-Z0-9_-]/g, '')
+      .toUpperCase()
+      .slice(0, BLUEPRINT_LIMITS.PAYMENT_REFERENCE_MAX);
+    const paymentReference =
+      cleanProvidedRef && cleanProvidedRef.length >= 3
+        ? cleanProvidedRef
+        : generatePaymentReference(payload.paymentMethod);
+
     const screenshotSuffix =
       isOnlinePayment && cleanScreenshotName
         ? ` [Payment Screenshot: ${cleanScreenshotName}]`
@@ -1380,7 +1396,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       cart.map((i) => `${i.title} (${i.size}) x${i.quantity}`).join(', ') + screenshotSuffix
     ).slice(0, 600);
 
-    const orderId = `AURA_${Date.now()}_${Math.random().toString(36).slice(2, 6).toUpperCase()}`;
+    const orderId = generateUniqueOrderId(payload.paymentMethod, paymentReference);
     const orderPath = `orders/${orderId}`;
 
     try {
@@ -1394,6 +1410,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         city,
         postalCode,
         paymentMethod: payload.paymentMethod,
+        paymentReference,
         ...(cleanPromo ? { promoCode: cleanPromo } : {}),
         discountAmount,
         shippingAmount,
@@ -1401,6 +1418,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         itemCount,
         itemsSummary,
         status: 'Placed',
+        paymentVerified: false,
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });
@@ -1433,6 +1451,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         city,
         postalCode,
         paymentMethod: payload.paymentMethod,
+        paymentReference,
         promoCode: cleanPromo,
         discountAmount,
         shippingAmount,
@@ -1440,6 +1459,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         itemCount,
         itemsSummary,
         status: 'Placed',
+        paymentVerified: false,
         createdAt: new Date(),
       };
     } catch (err) {
@@ -1470,6 +1490,25 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         updatedAt: serverTimestamp(),
       });
       showToast(`Updated ${orderId} to ${status}.`);
+    } catch (err) {
+      handleFirestoreError(err, OperationType.UPDATE, path);
+    }
+  };
+
+  const verifyOrderPaymentAsAdmin = async (orderId: string, verified: boolean) => {
+    if (!isAdmin) return;
+    const path = `orders/${orderId}`;
+    try {
+      await updateDoc(doc(db, 'orders', orderId), {
+        paymentVerified: verified,
+        ...(verified ? { paymentVerifiedAt: serverTimestamp() } : {}),
+        updatedAt: serverTimestamp(),
+      });
+      showToast(
+        verified
+          ? `Payment verified for ${orderId} — official bill is now ready in history.`
+          : `Payment verification reset for ${orderId}.`
+      );
     } catch (err) {
       handleFirestoreError(err, OperationType.UPDATE, path);
     }
@@ -1626,6 +1665,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         placeOrder,
         cancelOrder,
         updateOrderStatusAsAdmin,
+        verifyOrderPaymentAsAdmin,
         fetchOrderItems,
         reviews,
         submitReview,

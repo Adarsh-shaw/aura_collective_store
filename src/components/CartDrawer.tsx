@@ -19,6 +19,7 @@ import QRCode from 'qrcode';
 import { useStore } from '../context/StoreContext';
 import { STORE_NAME, STORE_PAYMENT_PHONE, STORE_UPI_ID } from '../data/catalog';
 import { useViewport } from '../hooks/useViewport';
+import { generatePaymentReference, getOrderPaymentReference } from '../lib/orderIds';
 import { BLUEPRINT_LIMITS, type Order } from '../types/store';
 import { SafeImage } from './SafeImage';
 
@@ -58,6 +59,9 @@ export function CartDrawer() {
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [confirmedOrder, setConfirmedOrder] = useState<Order | null>(null);
+  const [onlinePaymentRef, setOnlinePaymentRef] = useState<string>(() =>
+    generatePaymentReference('UPI')
+  );
 
   useEffect(() => {
     if (user?.displayName && !customerName) {
@@ -86,9 +90,10 @@ export function CartDrawer() {
       `pn=${encodeURIComponent(STORE_NAME)}`,
       `am=${encodeURIComponent(finalTotal.toFixed(2))}`,
       'cu=INR',
-      `tn=${encodeURIComponent('Aura Collective Order')}`,
+      `tr=${encodeURIComponent(onlinePaymentRef)}`,
+      `tn=${encodeURIComponent(`Aura Order ${onlinePaymentRef}`)}`,
     ].join('&');
-  }, [finalTotal]);
+  }, [finalTotal, onlinePaymentRef]);
 
   const upiLink = useMemo(() => (upiQuery ? `upi://pay?${upiQuery}` : ''), [upiQuery]);
 
@@ -221,9 +226,11 @@ export function CartDrawer() {
         city,
         postalCode,
         paymentMethod,
+        paymentReference: paymentMethod === 'UPI' ? onlinePaymentRef : undefined,
         paymentScreenshotName: paymentMethod === 'UPI' ? screenshotFileName : undefined,
       });
       setConfirmedOrder(order);
+      setOnlinePaymentRef(generatePaymentReference('UPI'));
       clearScreenshot();
       setStep('confirmed');
     } catch (err) {
@@ -291,6 +298,20 @@ export function CartDrawer() {
 
                   <div className="p-4 rounded-lg bg-white dark:bg-[#1C1B19] border border-stone-200 dark:border-stone-800 space-y-2 text-sm">
                     <p className="text-stone-600 dark:text-stone-300">
+                      <span className="font-medium text-[#171614] dark:text-[#F2EFE9]">Unique Order ID:</span>{' '}
+                      <span className="font-mono-tabular text-xs font-semibold text-[#171614] dark:text-[#F2EFE9] break-all">
+                        {confirmedOrder.id}
+                      </span>
+                    </p>
+                    <p className="text-stone-600 dark:text-stone-300">
+                      <span className="font-medium text-[#171614] dark:text-[#F2EFE9]">
+                        {confirmedOrder.paymentMethod === 'UPI' ? 'Online Payment ID:' : 'Offline ID:'}
+                      </span>{' '}
+                      <span className="font-mono-tabular text-xs font-semibold text-[#9E3A2B] dark:text-[#D46A57]">
+                        {getOrderPaymentReference(confirmedOrder)}
+                      </span>
+                    </p>
+                    <p className="text-stone-600 dark:text-stone-300">
                       <span className="font-medium text-[#171614] dark:text-[#F2EFE9]">Items:</span>{' '}
                       {confirmedOrder.itemsSummary}
                     </p>
@@ -313,6 +334,9 @@ export function CartDrawer() {
                           (Saved ₹{confirmedOrder.discountAmount})
                         </span>
                       )}
+                    </p>
+                    <p className="text-[11px] text-stone-500 dark:text-stone-400 pt-1 border-t border-stone-100 dark:border-stone-800">
+                      Your Official Bill / Cash Memo unlocks in Order History once payment is verified in the studio dashboard.
                     </p>
                   </div>
 
@@ -626,22 +650,30 @@ export function CartDrawer() {
                         </span>
                       </div>
 
-                      <div className="flex items-center justify-between gap-2 text-[11px] text-stone-500 dark:text-stone-400">
-                        <p className="truncate">
-                          Pay to:{' '}
-                          <span className="font-mono-tabular font-medium text-[#171614] dark:text-[#F2EFE9]">
-                            {STORE_UPI_ID}
+                      <div className="space-y-1">
+                        <div className="flex items-center justify-between gap-2 text-[11px] text-stone-500 dark:text-stone-400">
+                          <p className="truncate">
+                            Pay to:{' '}
+                            <span className="font-mono-tabular font-medium text-[#171614] dark:text-[#F2EFE9]">
+                              {STORE_UPI_ID}
+                            </span>
+                            {STORE_PAYMENT_PHONE ? ` (${STORE_PAYMENT_PHONE})` : ''}
+                          </p>
+                          <button
+                            type="button"
+                            onClick={() => void handleCopyUpiId()}
+                            className="inline-flex items-center gap-1 font-semibold text-[#9E3A2B] dark:text-[#D46A57] hover:underline shrink-0 cursor-pointer"
+                          >
+                            <Copy className="w-3 h-3" />
+                            <span>Copy ID</span>
+                          </button>
+                        </div>
+                        <p className="text-[11px] text-stone-500 dark:text-stone-400">
+                          Payment Ref (attached to Order ID):{' '}
+                          <span className="font-mono-tabular font-semibold text-[#171614] dark:text-[#F2EFE9]">
+                            {onlinePaymentRef}
                           </span>
-                          {STORE_PAYMENT_PHONE ? ` (${STORE_PAYMENT_PHONE})` : ''}
                         </p>
-                        <button
-                          type="button"
-                          onClick={() => void handleCopyUpiId()}
-                          className="inline-flex items-center gap-1 font-semibold text-[#9E3A2B] dark:text-[#D46A57] hover:underline shrink-0 cursor-pointer"
-                        >
-                          <Copy className="w-3 h-3" />
-                          <span>Copy ID</span>
-                        </button>
                       </div>
 
                       {isMobile && !showQrOnMobile ? (

@@ -34,6 +34,7 @@ export const BLUEPRINT_LIMITS = {
   IMAGE_URL_MAX: 300000,
   SIZE_MAX: 40,
   MAX_QUANTITY: 20,
+  PAYMENT_REFERENCE_MAX: 48,
 } as const;
 
 export interface ProductVariant {
@@ -117,6 +118,7 @@ export interface Order {
   city: string;
   postalCode: string;
   paymentMethod: PaymentMethod;
+  paymentReference?: string;
   promoCode?: string;
   discountAmount: number;
   shippingAmount: number;
@@ -124,6 +126,8 @@ export interface Order {
   itemCount: number;
   itemsSummary: string;
   status: OrderStatus;
+  paymentVerified?: boolean;
+  paymentVerifiedAt?: Date;
   createdAt?: Date;
   updatedAt?: Date;
 }
